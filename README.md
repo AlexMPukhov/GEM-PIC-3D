@@ -300,15 +300,31 @@ bunch2 {
 - **Decay** (on by default for muons and pions: accepted by A. Pukhov on 2026-12-06; `bunch.decay = false` switches
   it off; a `species` block decays if it has a `lifetime`): every particle gets the proper time of its decay,
   −τ ln U, at the start, from the seed of its bunch and its index in the bunch. The push integrates its proper time,
-  dτ = dt/γ = dz/(c u_z), with the RK4 weights and removes the macroparticle when the time is used up. Daughters are
-  not created. The result does not depend on the number of ranks, the steps or a restart (the remaining time is
-  part of the particle).
+  dτ = dt/γ = dz/(c u_z), with the RK4 weights; when the time is used up the particle decays. The result does not
+  depend on the number of ranks, the threads, the steps or a restart (the remaining time is part of the particle).
+- **Decay products, π± → μ± ν** (`bunch.decay_products`, on by default for pions: decay with products accepted by
+  A. Pukhov on 2026-12-06, with the condition that the number of macroparticles does not grow): a decayed pion
+  macroparticle *becomes* one muon macroparticle of the same weight, charge and position. No particle is created,
+  the list never grows, the charge on the grid is unchanged. The branching ratio is taken as 100 % (real: 99.988 %).
+  In the pion rest frame the muon has p* = (m_π² − m_μ²)/(2 m_π) = 29.792 MeV/c in an isotropic direction (two
+  numbers from the bunch seed and the particle's index); the momentum is boosted with the pion's velocity. The
+  neutrino is not followed. In the lab the muon energy is uniform between γ_π(E* ∓ β_π p*), that is 0.573 … 1 of
+  the pion energy for fast pions, and the angle to the pion is at most p*/(m_μ γ_π β_π) = 0.282/(γ_π β_π) rad. The
+  decay point inside a push sub-step is reconstructed (the muon flies and ages from there). The muon then decays
+  with its own lifetime and is removed (its products are not followed). The muons of a pion bunch `name` are the
+  beam species `name_muon+` (`name_muon-`) in `bunches.txt`, the beam files and openPMD, with the muon mass.
+  `decay_products = false`: the decayed pion is removed. A `species` block can name a `daughter` (a lighter
+  species of the same charge): the same two-body decay with a massless neutral partner.
+- **Cost:** none in particles; per bunch push one more branch. A muon from a pion that is slower than the limits of
+  the push (v_z < 0.3 c, or below `numerics.vz_min` with plasma) is treated like any such beam particle.
 - **What to expect:** the decay length is γβ cτ: 659 m × γβ for muons, 7.80 m × γβ for pions. At 1 GeV kinetic
   energy that is 6.9 km (muons, loss 1.5 × 10⁻⁴ per metre) and 63 m (pions, 1.6 % per metre). In the window a
   particle slips back by about cτ/γ per lifetime (659 m/γ for muons), so the decay matters for pions and for long
   transport, not within one plasma stage of muons.
-- **Not included:** decay products, decay of particles that left the beam list (slower than `vz_min`), neutral
-  particles, plasma species other than electrons and positive ions.
+- **Not included:** the products of the muon decay, the neutrinos, the rare pion channels (π → e ν, 1.2 × 10⁻⁴),
+  the muon polarization, decay of particles that left the beam list (slower than `vz_min`), neutral particles,
+  plasma species other than electrons and positive ions. At most 16 bunches (with the product bunches) when decay
+  products are on.
 
 ## Undulators and transport elements
 

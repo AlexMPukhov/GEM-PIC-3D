@@ -391,8 +391,7 @@ void Config::summary(FILE* f, int ranks) const {
     };
     for (const auto& b : bunch_list())
         if (b.product)
-            std::fprintf(f, "  bunch %s: %s, the decay products (one macroparticle of the parent becomes one of these)
-", b.name.c_str(), sp_text(b).c_str());
+            std::fprintf(f, "  bunch %s: %s, the decay products (one macroparticle of the parent becomes one of these)\n", b.name.c_str(), sp_text(b).c_str());
         else if (b.from_file)
             std::fprintf(f, "  bunch %s: %s from %s\n    Q = %.6g pC, gamma = %.8g (%.6g MeV), dE/E = %.4g, sigma = %.5g x %.5g um, "
                          "eps_n = %.5g x %.5g um, sigma_z = %.5g um, centre zeta = %.6g um, %ld macroparticles\n", b.name.c_str(),
