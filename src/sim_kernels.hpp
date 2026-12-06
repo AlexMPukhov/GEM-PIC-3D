@@ -162,7 +162,7 @@ HD inline void push_one(const PushCtx& c, Particle& p, double z0) {
         Y.px += w * (k1.px + 2 * k2.px + 2 * k3.px + k4.px); Y.py += w * (k1.py + 2 * k2.py + 2 * k3.py + k4.py);
         Y.pz += w * (k1.pz + 2 * k2.pz + 2 * k3.pz + k4.pz);
         z += ds;
-        if (conv) {
+        while (conv) {
             // one macroparticle of the parent becomes one of the daughter: same position, weight and charge; the
             // momentum from the two-body decay (isotropic in the parent's rest frame, key: seed and particle id)
             const PushCtx::Decay& D = c.dec[-p.sp];
@@ -181,10 +181,16 @@ HD inline void push_one(const PushCtx& c, Particle& p, double z0) {
             const double bz = (1 + Y.px * Y.px + Y.py * Y.py) / (Y.pz * (::sqrt(1 + Y.px * Y.px + Y.py * Y.py + Y.pz * Y.pz) + Y.pz));
             Y.x += late * (Y.px / Y.pz - ax); Y.y += late * (Y.py / Y.pz - ay); Y.zeta -= late * (bz - az);
             p.life = 0;
+            int next = 0;
             if (D.life > 0) {
                 p.life = -D.life * ::log(decay_uniform(D.seed ^ DECAY_KEY_LIFE, p.id)) - late / Y.pz;
-                if (!(p.life > 0)) { p.life = 0; p.alive = 0; return; }
+                if (!(p.life > 0)) {                     // the daughter decays within the same sub-step, too
+                    late = -p.life * Y.pz; p.life = 0;
+                    next = -p.sp < c.ndec ? c.dec[-p.sp].to : 0;
+                    if (!next) { p.alive = 0; return; }
+                }
             }
+            conv = next;
         }
     }
     p.x = Y.x; p.y = Y.y; p.zeta = Y.zeta; p.px = Y.px; p.py = Y.py; p.pz = Y.pz; p.z = c.s1;   // continuous coordinates
