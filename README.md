@@ -311,18 +311,41 @@ bunch2 {
   neutrino is not followed. In the lab the muon energy is uniform between γ_π(E* ∓ β_π p*), that is 0.573 … 1 of
   the pion energy for fast pions, and the angle to the pion is at most p*/(m_μ γ_π β_π) = 0.282/(γ_π β_π) rad. The
   decay point inside a push sub-step is reconstructed (the muon flies and ages from there). The muon then decays
-  with its own lifetime and is removed (its products are not followed). The muons of a pion bunch `name` are the
-  beam species `name_muon+` (`name_muon-`) in `bunches.txt`, the beam files and openPMD, with the muon mass.
-  `decay_products = false`: the decayed pion is removed. A `species` block can name a `daughter` (a lighter
-  species of the same charge): the same two-body decay with a massless neutral partner.
-- **Cost:** none in particles; per bunch push one more branch. A muon from a pion that is slower than the limits of
-  the push (v_z < 0.3 c, or below `numerics.vz_min` with plasma) is treated like any such beam particle.
+  with its own lifetime (next item). The muons of a pion bunch `name` are the beam species `name_muon+`
+  (`name_muon-`) in `bunches.txt`, the beam files and openPMD, with the muon mass.
+- **μ∓ → e∓ ν ν** (the same switch; accepted by A. Pukhov on 2026-12-06): a decayed muon macroparticle becomes one
+  electron (positron) macroparticle of the same weight and position. In the muon rest frame the electron energy
+  is E* = x m_μ c²/2 with the Michel spectrum dN/dx = 2x²(3 − 2x), 0 ≤ x ≤ 1 (largest energy 52.83 MeV, mean
+  7/20 m_μ c² = 36.98 MeV; the electron mass is neglected in the spectrum), in an isotropic direction (unpolarized
+  muons), boosted with the muon's velocity. The neutrinos are not followed. The electrons of a muon bunch `name`
+  are the beam species `name_electron` (`name_positron`); for a pion bunch the chain gives `name_muon+` and
+  `name_muon+_positron`. These electrons carry on average 35 % of the muon energy and spread over angles of about
+  1/γ_μ, so most of them leave the wake or the window soon; they are followed while they stay.
+- **Products the push cannot follow:** the push uses z as the time and needs v_z > 0.3 c (with plasma: v_z above
+  `numerics.vz_min`, 0.8 c). An electron emitted backwards in the frame of a slow muon moves slowly or backwards in
+  the lab. Such a product is removed at the decay and counted: `decay.txt` gives, at the steps of `diag.txt`, the
+  number of macroparticles and the charge removed so far. For electrons (massless) the removed fraction of the
+  decays is (1 − β_μ)(1 + v)/(2(1 − v β_μ)) with v the threshold:
+
+  | γ_μ | 2 | 3 | 10 | 30 | 100 |
+  |---|---|---|---|---|---|
+  | v_z < 0.3 c (no plasma) | 11.8 % | 5.2 % | 0.46 % | 0.05 % | 0.005 % |
+  | v_z < 0.8 c (plasma, default `vz_min`) | 39 % | 21 % | 2.2 % | 0.25 % | 0.02 % |
+
+  Muons from pions are always fast enough when the pion is (their γ is at least 0.76 γ_π).
+- `decay_products = false`: the decayed particle is removed (pions and muons of that bunch). A `species` block can
+  name a `daughter` (a lighter species of the same charge) and `decay_mode = two_body` (default: one massless
+  neutral partner) or `michel`.
+- **Cost:** none in particles: the number of macroparticles never grows, a decay changes the species of one
+  macroparticle. Per pushed particle one more branch.
 - **What to expect:** the decay length is γβ cτ: 659 m × γβ for muons, 7.80 m × γβ for pions. At 1 GeV kinetic
   energy that is 6.9 km (muons, loss 1.5 × 10⁻⁴ per metre) and 63 m (pions, 1.6 % per metre). In the window a
   particle slips back by about cτ/γ per lifetime (659 m/γ for muons), so the decay matters for pions and for long
   transport, not within one plasma stage of muons.
-- **Not included:** the products of the muon decay, the neutrinos, the rare pion channels (π → e ν, 1.2 × 10⁻⁴),
-  the muon polarization, decay of particles that left the beam list (slower than `vz_min`), neutral particles,
+- **Not included:** the neutrinos, the rare pion channels (π → e ν, 1.2 × 10⁻⁴), the polarization of the muons
+  (muons from pion decay are polarized, which makes the electron direction anisotropic in the muon frame), the
+  radiative corrections and the electron mass in the Michel spectrum, the different field kick of parent and
+  daughter within the sub-step of the decay, decay of particles that left the beam list, neutral particles,
   plasma species other than electrons and positive ions. At most 16 bunches (with the product bunches) when decay
   products are on.
 

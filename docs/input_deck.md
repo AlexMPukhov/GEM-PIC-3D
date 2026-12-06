@@ -28,10 +28,10 @@ expressions).
 | | `mass` | — | mass of one particle (`m_e`, `m_p`, `u`, `kg`, `MeV/c^2`, `GeV/c^2`) |
 | | `charge` | — | charge of one particle in e (any value but 0, e.g. `-1`, `2`) |
 | | `lifetime`, `decay` | 0, true | proper lifetime (`ns`, `us`, `s`, …; 0: stable); `decay = false`: the particles do not decay |
-| | `daughter` | none | name of a lighter species of the same charge: two-body decay into it and a massless neutral particle (built in: `pion±` → `muon±`); without it a decayed particle is removed |
+| | `daughter`, `decay_mode` | none, `two_body` | name of a lighter species of the same charge into which the particle decays; `two_body`: with one massless neutral partner (built in: `pion±` → `muon±`), `michel`: three-body with the Michel spectrum (built in: `muon∓` → `electron` / `positron`). Without a daughter a decayed particle is removed |
 | bunch (0 … N, `bunch`, `bunch2`, …) | `name`, `species` | `bunch`, `bunch2`, …; electron | label (beam files, openPMD species); the particle: `electron`, `positron`, `proton`, `antiproton`, `muon-`, `muon+`, `pion-`, `pion+` (also `mu-`, `mu+`, `pi-`, `pi+`), or the name of a `species` block |
 | | `decay` | true for muons and pions (accepted on 2026-12-06), else that of the species | unstable particles decay with their proper lifetime; `false` switches it off |
-| | `decay_products` | true for pions (accepted on 2026-12-06), and for a species with a `daughter` | a decayed macroparticle becomes one macroparticle of the daughter (π± → μ± ν: same weight, charge and position, momentum of the two-body decay; the number of macroparticles does not grow); the daughters are the beam species `<name>_<daughter>`. `false`: the decayed particle is removed |
+| | `decay_products` | true for pions and muons (accepted on 2026-12-06), and for a species with a `daughter` | a decayed macroparticle becomes one macroparticle of the daughter (π± → μ± ν, μ∓ → e∓ ν ν: same weight, charge and position, momentum of the decay; the number of macroparticles does not grow); the daughters are the beam species `<name>_<daughter>` and decay further (π → μ → e). Products with v_z below 0.3 c (plasma: `numerics.vz_min`) are removed and counted in `decay.txt`. `false`: the decayed particle is removed |
 | | `charge` | — | total charge of the bunch (its magnitude; the sign comes from `species`) |
 | | `gamma` *or* `energy` | — | Lorentz factor, or the kinetic energy of one particle (`MeV`, `GeV`, …): γ = 1 + energy / (m c²) with the mass of the species |
 | | `energy_spread` | 0 | relative rms spread of p_z |
@@ -106,6 +106,10 @@ dE/E (of γ, accumulated centred), rms sizes σ_x, σ_y [µm], normalized rms em
 (√(⟨x²⟩⟨u_x²⟩ − ⟨x u_x⟩²), centred), ⟨ζ⟩ and σ_z [µm], and the centroid ⟨x⟩, ⟨y⟩ [µm]. `slices_NNNNNN.txt`
 (`output.slice_length`) has the same columns per slice of ζ (name, slice centre [µm], then N … ⟨y⟩); empty slices are
 left out.
+
+`decay.txt` (with decay products): at the steps of `diag.txt`, the step, z [mm], and the number of macroparticles and
+the charge [pC] of the decay products removed so far because the push in z cannot follow them (v_z < 0.3 c, with
+plasma v_z < `numerics.vz_min`); the header names the threshold.
 
 `ionization.txt` (with ionizing ion blocks): per step and ionizing species, the step, z [mm], the name, the mean
 charge state and the charge freed in the step [pC], then the charge-state fractions f(0) … f(Zmax) of the ions that

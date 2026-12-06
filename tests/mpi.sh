@@ -78,10 +78,13 @@ ra, rb = rows(a), rows(b)
 same_n = len(ra) == len(rb) and all(u[2:4] == v[2:4] for u, v in zip(ra, rb))
 q = max(abs(float(u[k]) - float(v[k])) / (abs(float(u[k])) + 1e-2) for u, v in zip(ra, rb) for k in range(4, len(u))) if same_n else np.inf
 last = {u[2]: u[3] for u in ra}
+dec = lambda p: [l.split() for l in open(p + "/decay.txt") if l[0] != "#"]
+da, db = dec(a), dec(b)
+same_d = len(da) == len(db) and all(u[2] == v[2] and abs(float(u[3]) - float(v[3])) <= 1e-9 * abs(float(u[3])) for u, v in zip(da, db))
 # diag.txt: particle numbers (columns 2, 19) exact; the other columns to the accuracy of the plasma fields between
 # rank counts (axis: 3e-7): <px>, <py> start at zero and are made by these fields alone
-ok = d[:, [2, 19]].max() == 0 and d.max() < 1e-5 and w < 1e-5 and same_n and q < 1e-6
-print("mpi species: %s ranks  diag %.1e, axis %.1e, bunches.txt particle numbers %s (moments %.1e); left: %s  %s" % (P, d.max(), w, "equal" if same_n else "differ", q, ", ".join("%s %s" % kv for kv in last.items()), "PASS" if ok else "FAIL"))
+ok = d[:, [2, 19]].max() == 0 and d.max() < 1e-5 and w < 1e-5 and same_n and q < 1e-6 and same_d
+print("mpi species: %s ranks  diag %.1e, axis %.1e, bunches.txt particle numbers %s (moments %.1e); left: %s; decay.txt %s (%s slow products removed)  %s" % (P, d.max(), w, "equal" if same_n else "differ", q, ", ".join("%s %s" % kv for kv in last.items()), "equal" if same_d else "differs", da[-1][2], "PASS" if ok else "FAIL"))
 sys.exit(0 if ok else 1)
 PY
 done
