@@ -20,7 +20,7 @@ with the radiation of the bunch resolved on the grid and acting back on it
 
 ```
 make                      # build/gempic3d and build/tests (C++17, OpenMP, no external libraries)
-make test                 # 118 checks against analytic references, a few minutes on one core
+make test                 # 150 checks against analytic references, a few minutes on one core
 make physics              # ion collapse, undulator radiation energy: 13 s on an RTX 5090, 4.5 min on 24 cores
 make MPI=1 BUILD=build-mpi                 # MPI (mpicxx); test: sh tests/mpi.sh build-mpi/gempic3d
 make CUDA=1 CUDA_ARCH=-arch=sm_120 BUILD=build-gpu  # GPU (nvcc, cuFFT; sm_80 A100, sm_90 H100/GH200); add MPI=1 for both
@@ -188,7 +188,8 @@ Stage 1 of the physics of GEM-PIC-RZ, with the same algorithm (`src/sim_plasma.c
   plane wave (`type = plane_wave`, the default) stays as before; it is not changed by the plasma.
 - **Net current:** with plasma the k⊥ = 0 current is kept (a 1D plasma wave, not a net current in a periodic box),
   and the sponge uses the bound field of the beam list only.
-- **Several bunches** (`bunch`, `bunch2`, …): electrons or positrons (`species`), Gaussian or flat-top, with
+- **Several bunches** (`bunch`, `bunch2`, …): electrons, positrons or any other particle (`species`, see Bunch
+  particles), Gaussian or flat-top, with
   offsets, each from its own seed (e.g. a drive and a witness bunch). The co-moving initial field
   −(∇⊥² + γ⁻²∂ζ²)ψ = ρ is solved for each bunch with its own γ and the forward fields are summed. `diag.txt`
   holds the moments of all bunches together; the beam files and openPMD have one species per bunch name.
@@ -224,7 +225,8 @@ ramps of a few cells (`"min(max((r - 0.475 mm) / (50 um), 0), 1)"`).
 
 As in GEM-PIC-RZ (`src/beam_import.*` ported from there, `src/sim_bunch_file.cpp`; HDF5 build): a bunch block with
 `file` reads its particles from an openPMD 1.x particle file, of this code (`output.format = openpmd`), of GEM-PIC-RZ
-or of any other code (FBPIC, HiPACE++, WarpX, …). Electrons and positrons (charge and mass are checked).
+or of any other code (FBPIC, HiPACE++, WarpX, …). The charge and mass of the particle are taken from the file (any
+species; a muon or pion is recognized by them and decays, see Bunch particles).
 
 ```
 bunch {
@@ -254,6 +256,59 @@ bunch {
 
 `bunches.txt` holds the moments of every beam species per output step, `slices_NNNNNN.txt` (`output.slice_length`)
 the same per slice along ζ, e.g. the centroid and emittance of the tail of a bunch (`docs/input_deck.md`).
+
+## Bunch particles: any charge and mass, decay
+
+A bunch consists of electrons by default. `bunch.species` names another particle:
+
+| `species` | mass | charge | proper lifetime |
+|---|---|---|---|
+| `electron`, `positron` | m_e | ∓e | stable |
+| `proton`, `antiproton` | 1836.15267343 m_e | ±e | stable |
+| `muon-`, `muon+` (`mu-`, `mu+`) | 105.6583755 MeV/c² | ∓e | 2.1969811 µs |
+| `pion-`, `pion+` (`pi-`, `pi+`) | 139.57039 MeV/c² | ∓e | 26.033 ns |
+
+Any other particle is a block `species` (further ones `species2`, …):
+
+```
+species {
+  name = alpha
+  mass = 3.727379 GeV/c^2      # also m_e, m_p, u, kg, MeV/c^2
+  charge = 2                   # of one particle, in e: any value but 0
+  lifetime = 0                 # proper lifetime (0: stable), e.g. 2 ps; decay = false switches the decay off
+}
+bunch {
+  species = muon+
+  charge  = 100 pC             # of the whole bunch
+  energy  = 1 GeV              # kinetic energy of one particle
+  ...
+}
+bunch2 {
+  species = alpha
+  ...
+}
+```
+
+- **Units:** momenta are u = p/(m c) with the mass of the particle's own species, everywhere (push, files,
+  `diag.txt`, emittances ε_n = rms of x and u_x). `bunch.charge` is the charge of the whole bunch; it holds
+  charge / |q| particles. `bunches.txt` gives Q and the kinetic energy (γ − 1) m c², `diag.txt` W_kin with the masses;
+  openPMD species carry their charge and mass.
+- **Push:** RK4 in z with q/m of the particle; the slippage dζ/dz = −(γ − u_z)/u_z is exact (no 1/(2γ²)), so slow
+  heavy particles are followed as long as they stay in the window, which moves with c: a particle of velocity β
+  falls back by (1/β − 1) per unit of z. The push with z as the time needs v_z > 0.3 c, and with plasma a beam
+  particle slower than `numerics.vz_min` (0.8 c) would leave the beam list: a bunch below these limits is refused.
+- **Decay** (on by default for muons and pions: accepted by A. Pukhov on 2026-12-06; `bunch.decay = false` switches
+  it off; a `species` block decays if it has a `lifetime`): every particle gets the proper time of its decay,
+  −τ ln U, at the start, from the seed of its bunch and its index in the bunch. The push integrates its proper time,
+  dτ = dt/γ = dz/(c u_z), with the RK4 weights and removes the macroparticle when the time is used up. Daughters are
+  not created. The result does not depend on the number of ranks, the steps or a restart (the remaining time is
+  part of the particle).
+- **What to expect:** the decay length is γβ cτ: 659 m × γβ for muons, 7.80 m × γβ for pions. At 1 GeV kinetic
+  energy that is 6.9 km (muons, loss 1.5 × 10⁻⁴ per metre) and 63 m (pions, 1.6 % per metre). In the window a
+  particle slips back by about cτ/γ per lifetime (659 m/γ for muons), so the decay matters for pions and for long
+  transport, not within one plasma stage of muons.
+- **Not included:** decay products, decay of particles that left the beam list (slower than `vz_min`), neutral
+  particles, plasma species other than electrons and positive ions.
 
 ## Undulators and transport elements
 
@@ -525,7 +580,8 @@ diag.light {
 
 - **`fields_NNNNNN.bin`** (native): the selected components in the planes y = 0 and x = 0, in the format of
   the GUI frames (one JSON header line with the grids and the component list, then float32 arrays).
-- **`beam_<species>_NNNNNN.txt`** (native): x, y, ζ [µm], p_x, p_y, p_z [m c], weight [real electrons].
+- **`beam_<species>_NNNNNN.txt`** (native): x, y, ζ [µm], p_x, p_y, p_z [m c, m: the mass of the species], weight
+  [real particles].
 - **`axis_NNNNNN.txt`** (`axis = true`): ζ [µm], E_z, E_x − B_y, E_y + B_x [m c ω0/e] on the axis, and n_e/n0
   with plasma.
 - **openPMD** (`format = openpmd` or `both`, build with `make HDF5=1`): openPMD 1.1.0, one HDF5 file per output
@@ -580,6 +636,8 @@ diag.light {
 | intense beam in a drift (4 kA, γ = 1000, σ_r = 10 µm): radial momentum gained in one step by the electrons at 0.5 … 2 σ_r against E_r Δz/γ² (Gauss's law with the TSC widening), sub-step 50 and 500 k0⁻¹ | −0.6 %; −0.7 % (the push keeps E + v × B to 10⁻⁸ of E) |
 | long linear wake with large steps (as `tests/long_wake.sh` of GEM-PIC-RZ): rigid bunch, k_p σ = 1, window 60 c/ω_p, 8 steps of 100 c/ω_p (Δ h ω_p² = 6.25); k_p amplitude of E_z on the axis against the linear theory of the scheme; step 8 against step 6; with `predictor = previous` | −0.5 % (2 passes), +0.9 % (4 passes); 0.3 %; grows to 1200 times the theory |
 | bunches from files, `bunches.txt`, slices (`tests/beam_import.sh`, HDF5 build): moments of two bunches against python on the openPMD particles; slice moments; a bunch read back: moments and every particle; selection, rescaled charge, resampling to 50 000 | printed digits; printed digits; 7 × 10⁻¹⁵; exact charge, moments to 10⁻³ |
+| bunch particles of any charge and mass (`build/lessons species`): uniform E_z for a muon (β 0.6 → γ 3) and for q = 2 e, m = 7.3 m_e (decelerated, γ 2 → 1.3): γ = γ_0 + (q/m) E z, slippage against the exact integral of (γ − u_z)/u_z, proper time; helix in uniform B_z for q/m = −1/206.8 and 2/7.3; quadrupole for muon+ and for q = −2 e, m = 7.3 m_e (x = x_0 cos 1, y = y_0 cosh 1); fields of a bunch of q = 2 e particles against positrons of the same charge; `bunches.txt` charge and kinetic energy | γ to 10⁻⁹, slippage and proper time to 10⁻⁸; helix 2 × 10⁻¹² (momentum), 1 × 10⁻¹² (position); quadrupole within 10⁻⁴; fields 5 × 10⁻¹³; table to 10⁻⁶ |
+| decay (200 000 particles, γ = 3, cτ = 500 k0⁻¹): surviving fraction on 10 planes against exp(−z/(u cτ)); after two decay lengths; `decay = false` | worst plane 0.9 σ of the counting error; 0.13476 against 0.13534 (−0.4 %, 1 σ = 0.6 %); all survive |
 | GEM-PIC-RZ, offset bunch in a round hollow plasma channel (`benchmarks/rz`, modes m = 0, 1): energy loss; E_z on the axis; dipole kick of 8 slices | +1.7 %; 5.2 %; 0.6 % |
 | all of the above on a real GPU (RTX 5090, `make CUDA=1`); `tests/emu_wake.cpp` GPU against CPU; `tests/mpi.sh` with CUDA + MPI | pass, equal to the CPU build to rounding; bit for bit; identical |
 | all of the above except the 3D beam wake in the GPU emulator (`make EMU=1 test`); the 3D beam wake there on a reduced grid (`tests/emu_wake.cpp`: 32 × 32 modes, Δζ = 1, 10 steps, Fourier and free-hand y) against the CPU build; `tests/mpi.sh build-emu-mpi/gempic3d`; FFTW build | pass; E_z on the axis identical bit for bit; pass, pass (both before the output groups; to be rerun) |

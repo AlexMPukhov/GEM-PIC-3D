@@ -153,6 +153,18 @@ Branch `rz-benchmarks` (2026-11-15):
 - **Checks:** 29 static bunch, 30 beam in a drift (E_r / gamma^2), 31 long wake with large steps (tests/test_lessons.cpp;
   `make build/lessons` builds them alone), tests/beam_import.sh, benchmarks/rz (GEM-PIC-RZ, offset bunch in a round
   hollow channel: energy loss +1.7 %, E_z 5 %, dipole kick 0.6 %).
+- **Bunch species** (branch `species`, 2026-12-06; README "Bunch particles: any charge and mass, decay"): bunches of
+  any charge and mass. Keys (Alexander: the same names go into GEM-PIC-RZ, QUARZ and VLPL): block `species` /
+  `species2` ... with `name`, `mass` (m_e, MeV/c^2, GeV/c^2), `charge` (in e; `bunch.charge` stays the total bunch
+  charge), `lifetime` (proper, 0 = stable), `decay`; in a bunch `species = <name>` and `decay = false`. Built in
+  (src/species.cpp): electron, positron, proton, antiproton, muon-/muon+, pion-/pion+ (PDG masses, lifetimes
+  2.1969811e-6 s and 2.6033e-8 s). Decay on by default for muons and pions: accepted by Alexander on 2026-12-06
+  (working choice). Decay = removal of the macroparticle, no daughters: Particle::life is the remaining proper
+  time, drawn once from the bunch seed and the particle index (independent of ranks, steps, restarts), reduced by
+  dz/u_z in push_one. Momenta are p/(m c) of the species, `energy` is kinetic. Limits: the push needs v_z > 0.3 c
+  (deck error below beta 0.35); with plasma, beam particles below numerics.vz_min leave the beam list. Plasma
+  species are still electrons and positive ions only. Checks 33-35 (tests/test_species.cpp, `build/lessons
+  species`), tests/mpi_species.deck in tests/mpi.sh. Checkpoint format G3DCKPT2. Not done: nvcc compile and GPU run.
 - atto: clone and builds in /storage2/pukhov/g3d-mature (login node: compile; nodes: `sbatch -p atto`, binaries
   linked with -static-libstdc++; HDF5 in /storage2/pukhov/gpu/opt/hdf5; python 3.14 with PYTHONPATH
   /storage2/pukhov/g3d/pylib). GEM-PIC-RZ binary for the atto nodes: /storage2/pukhov/gempic-combo/build_ivb.
