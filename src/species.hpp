@@ -14,7 +14,9 @@ struct SpeciesDef {
     double q = -1;           // e
     double lifetime = 0;     // proper lifetime [s]; 0: stable
     bool decay = true;       // unstable particles decay (the default of bunch.decay)
-    std::string daughter;    // two-body decay into this species and a massless neutral particle (pions: muon + nu)
+    std::string daughter;    // decay into this species and neutral particles that are not followed
+    bool michel = false;     // false: two-body, one massless neutral partner (pi -> mu nu); true: three-body with
+                             // the Michel spectrum of the daughter (mu -> e nu nu)
 };
 // masses and lifetimes: CODATA 2018 (m_p / m_e) and PDG 2024 (muon, charged pion; m c^2 in MeV over m_e c^2)
 constexpr double MEC2_MEV = 0.51099895;
@@ -39,7 +41,19 @@ inline double decay_time(double tau, unsigned long long seed, unsigned long long
 // own m c. pstar: momentum of the daughter in the rest frame of the parent, (M^2 - m^2) / (2 M m) in m c of the
 // daughter; isotropic there (cos theta and phi from the key: bunch seed and particle id), then the boost with
 // the parent's velocity. The parent's p / (M c) = (ux, uy, uz) is replaced by the daughter's p / (m c).
-constexpr unsigned long long DECAY_KEY_COS = 0x5DEECE66Dull, DECAY_KEY_PHI = 0xB5297A4Dull, DECAY_KEY_LIFE = 0x1B873593ull;
+// Michel decay (mu -> e nu nu, unpolarized, the daughter's mass neglected in the spectrum): the daughter's energy in
+// the rest frame of the parent is E* = x M c^2 / 2 with dN/dx = 2 x^2 (3 - 2 x) on [0, 1] (cumulative 2 x^3 - x^4,
+// inverted by bisection), isotropic. xm = M / (2 m): E* in m c^2 of the daughter is x * xm (at least 1).
+constexpr unsigned long long DECAY_KEY_COS = 0x5DEECE66Dull, DECAY_KEY_PHI = 0xB5297A4Dull, DECAY_KEY_LIFE = 0x1B873593ull, DECAY_KEY_X = 0x27D4EB2Full;
+HD inline double michel_x(double U) {
+    double a = 0, b = 1;
+    for (int i = 0; i < 54; ++i) { const double x = 0.5 * (a + b); if (x * x * x * (2 - x) < U) a = x; else b = x; }
+    return 0.5 * (a + b);
+}
+HD inline double michel_pstar(double xm, unsigned long long seed, unsigned long long id) {
+    const double e = michel_x(decay_uniform(seed ^ DECAY_KEY_X, id)) * xm;
+    return e > 1 ? ::sqrt(e * e - 1) : 0.0;
+}
 HD inline void decay_two_body(double pstar, unsigned long long seed, unsigned long long id, double& ux, double& uy, double& uz) {
     const double ct = 2 * decay_uniform(seed ^ DECAY_KEY_COS, id) - 1, st = ::sqrt(1 - ct * ct);
     const double ph = 6.283185307179586 * decay_uniform(seed ^ DECAY_KEY_PHI, id);

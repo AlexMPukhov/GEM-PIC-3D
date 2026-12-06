@@ -16,9 +16,11 @@ struct PushCtx {
     External ext;                   // undulators and magnets
     // decay with products, per bunch index: the bunch `to` of the daughter (0: none, the particle is removed), the
     // daughter's rest-frame momentum pstar and mass md (m_e), its proper lifetime (0: stable), the parent's seed
-    struct Decay { int to; double pstar, md, life; unsigned long long seed; };
+    // michel: three-body decay with the Michel spectrum (xm = M / (2 md)) instead of the two-body pstar
+    struct Decay { int to; double pstar, md, life; unsigned long long seed; int michel; double xm; };
     enum { MAXDEC = 16 };
     Decay dec[MAXDEC]; int ndec = 0;
+    double* drop = nullptr;         // decay products too slow for the push: number and charge sum(w q) removed (or null)
 };
 struct State { double x, y, zeta, px, py, pz; };
 
@@ -167,9 +169,15 @@ HD inline void push_one(const PushCtx& c, Particle& p, double z0) {
             // The decay was `late` before the end of the sub-step: over that part the daughter flew instead of the
             // parent (free flight; the difference of the field kicks over it is neglected) and its clock ran.
             const double ax = Y.px / Y.pz, ay = Y.py / Y.pz, az = (1 + Y.px * Y.px + Y.py * Y.py) / (Y.pz * (::sqrt(1 + Y.px * Y.px + Y.py * Y.py + Y.pz * Y.pz) + Y.pz));
-            decay_two_body(D.pstar, D.seed, p.id, Y.px, Y.py, Y.pz);
+            decay_two_body(D.michel ? michel_pstar(D.xm, D.seed, p.id) : D.pstar, D.seed, p.id, Y.px, Y.py, Y.pz);
             p.qm = p.q / D.md; p.sp = -conv;
-            if (!(Y.pz > 0)) { p.alive = 0; return; }       // daughter flying backwards: outside the push in z
+            // A daughter that flies backwards or too slowly cannot be followed by the push in z (v_z > 0.3 c; with
+            // plasma v_z > vz_min): it is removed and counted (decay.txt).
+            if (!(Y.pz >= (c.vz_min > 0.3 ? c.vz_min : 0.3) * ::sqrt(1 + Y.px * Y.px + Y.py * Y.py + Y.pz * Y.pz))) {
+                if (c.drop) { atomic_add(c.drop, 1.0); atomic_add(c.drop + 1, p.w * p.q); }
+                p.alive = 0;
+                return;
+            }
             const double bz = (1 + Y.px * Y.px + Y.py * Y.py) / (Y.pz * (::sqrt(1 + Y.px * Y.px + Y.py * Y.py + Y.pz * Y.pz) + Y.pz));
             Y.x += late * (Y.px / Y.pz - ax); Y.y += late * (Y.py / Y.pz - ay); Y.zeta -= late * (bz - az);
             p.life = 0;

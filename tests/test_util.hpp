@@ -95,3 +95,4 @@ void test_species_orbits();
 void test_species_bunch();
 void test_species_decay();
 void test_species_products();
+void test_species_muon_decay();

@@ -67,7 +67,7 @@ struct Config {
         std::string species = "electron";               // bunch.species: a built-in particle or a block species
         // decay with products (pion -> muon): a decayed particle becomes one of bunch `daughter` (same weight
         // and charge); that bunch is made by the code (product = true: nothing is loaded into it)
-        int daughter = -1; bool product = false;
+        int daughter = -1; bool product = false, michel = false;
         double charge = 0, gamma = 1, sigx = 0, sigy = 0, sigz = 0, length = 0;   // length > 0: flat-top in z
         double emitx = 0, emity = 0, espread = 0, zeta_center = 0, x0 = 0, y0 = 0;
         long nmacro = 0;
@@ -305,6 +305,9 @@ public:
     Buf<Particle> parts;
     long np = 0;                            // particles in `parts`
     long lost_total = 0;
+    Buf<double> drop_;                      // decay products removed as too slow (this rank): number, sum(w q)
+    std::vector<double> decay_dropped();    // the same, summed over the ranks (collective)
+    void write_decay(FILE* f, bool header); // decay.txt (rank 0)
     // plasma: streaming particles of the current march, the streaming current of level s0 per half-cell
     // (spectra; the prediction of the next step), the current of one half-cell (real space, spectra), scratch
     Buf<Particle> strm, strm_bk;

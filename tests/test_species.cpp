@@ -288,9 +288,190 @@ void test_species_products() {
         set("bunch2", "decay_products", "false");
         c.parse_species(d);
         c.parse_bunches(d);
-        const bool ok = c.bunches.size() == 3 && c.bunches[0].daughter == 2 && c.bunches[1].daughter == -1 && c.bunches[2].product &&
+        const bool ok = c.bunches.size() == 4 && c.bunches[0].daughter == 2 && c.bunches[1].daughter == -1 && c.bunches[2].product &&
                         c.bunches[2].name == "bunch_muon+" && c.bunches[2].q == 1;
-        check(ok, "deck: pion+ bunch gets the product bunch bunch_muon+; decay_products = false: none", double(c.bunches.size()), 3, 0);
-        close("deck: product bunch, muon lifetime [s]", c.bunches.size() == 3 ? c.bunches[2].lifetime * c.Tu : 0, 2.1969811e-6, 1e-12);
+        check(ok, "deck: pion+ bunch gets the product bunch bunch_muon+; decay_products = false: none", double(c.bunches.size()), 4, 0);
+        close("deck: product bunch, muon lifetime [s]", c.bunches.size() == 4 ? c.bunches[2].lifetime * c.Tu : 0, 2.1969811e-6, 1e-12);
+    }
+}
+
+// 37. Muon decay with products: mu -> e nu nu, one muon macroparticle becomes one electron (positron) macroparticle.
+//     In the muon rest frame the electron energy is E* = x m_mu c^2 / 2 with the Michel spectrum
+//     dN/dx = 2 x^2 (3 - 2 x) (cumulative 2 x^3 - x^4, mean 7/10: <E*> = 7/20 m_mu c^2 = 36.98 MeV), isotropic
+//     (unpolarized muons). Electrons that the push in z cannot follow (v_z < 0.3 c) are removed and counted.
+//     (a) the sampling: x against 2 x^3 - x^4 (Kolmogorov-Smirnov), <E*>, isotropy;
+//     (b) monoenergetic collinear muons (gamma = 5, c tau = 500, no fields): the lab energies of the electrons
+//         against the boosted Michel distribution (quadrature over x and the direction, with the cut v_z > 0.3 c),
+//         the removed fraction against the same quadrature and against (1 - beta)(1 + v) / (2 (1 - v beta)) of
+//         massless electrons, the number of electrons on 10 planes, muons + electrons + removed = N_0, the charge;
+//     (c) the chain pi -> mu -> e (gamma_pi = 3, c tau_pi = 500, c tau_mu = 800): pions against exp(-z / L_pi), muons
+//         against the integral over the decay point and the muon direction, electrons + removed = the rest;
+//     (d) deck: a muon bunch gets <name>_electron, a pion bunch <name>_muon+ and <name>_muon+_positron.
+void test_species_muon_decay() {
+    const double M = PION_MEV / MEC2_MEV, m = MUON_MEV / MEC2_MEV, xm = 0.5 * m;
+    {
+        const int n = 400000;
+        std::vector<double> X(n);
+        double sx = 0, c1 = 0, c2 = 0;
+        for (int i = 0; i < n; ++i) {
+            X[i] = michel_x(decay_uniform(11 ^ DECAY_KEY_X, i));
+            sx += X[i];
+            double ux = 0, uy = 0, uz = 0;
+            decay_two_body(1.0, 11, i, ux, uy, uz);              // parent at rest: the direction itself
+            c1 += uz; c2 += uz * uz;
+        }
+        std::sort(X.begin(), X.end());
+        double ks = 0;
+        for (int i = 0; i < n; ++i) {
+            const double F = X[i] * X[i] * X[i] * (2 - X[i]);
+            ks = std::max(ks, std::max(std::fabs(F - double(i) / n), std::fabs(double(i + 1) / n - F)));
+        }
+        check(ks * std::sqrt(double(n)) < 1.95, "mu -> e: Michel spectrum 2 x^2 (3 - 2 x), Kolmogorov-Smirnov D sqrt(n) (0.1 %: 1.95)", ks * std::sqrt(double(n)), 0, 1.95);
+        const double sig = std::sqrt((8.0 / 15 - 0.49) / n);
+        check(std::fabs(sx / n - 0.7) < 4 * sig, "mu -> e: mean electron energy in the rest frame [MeV] (7/20 m_mu = 36.98)", sx / n * 0.5 * MUON_MEV, 0.35 * MUON_MEV, 4 * sig / 0.7);
+        check(std::fabs(c1 / n) < 4 / std::sqrt(3.0 * n), "mu -> e: isotropic, <cos theta> = 0", c1 / n, 0, 4 / std::sqrt(3.0 * n));
+        close("mu -> e: isotropic, <cos^2 theta> = 1/3", c2 / n, 1.0 / 3, 0.01);
+    }
+    const double vth = 0.3, Lw = 40000;
+    {   // (b)
+        const double g = 5, u = std::sqrt(g * g - 1), beta = u / g, ctau = 500, Ld = u * ctau;
+        // reference: distribution of the lab energy of the followed electrons, and the removed fraction
+        const int nq = 2000, nb = 4000;
+        const double emax = (g + u) * xm * 1.0001;
+        std::vector<double> H(nb + 1, 0.0);
+        double fdrop = 0;
+        for (int i = 0; i < nq; ++i) {
+            const double x = (i + 0.5) / nq, wx = 2 * x * x * (3 - 2 * x) / nq, es = std::max(x * xm, 1.0), ps = std::sqrt(es * es - 1);
+            for (int j = 0; j < nq; ++j) {
+                const double c = -1 + (j + 0.5) * 2.0 / nq, E = g * es + u * ps * c, pz = g * ps * c + u * es;
+                if (pz < vth * E) fdrop += wx / nq;
+                else H[std::min(nb - 1, int((E - 1) / (emax - 1) * nb)) + 1] += wx / nq;
+            }
+        }
+        for (int k = 1; k <= nb; ++k) H[k] += H[k - 1];
+        Config c = base(4, 4, 8, 4000, 4000, Lw);
+        c.move_x = c.move_y = false; c.dz = Ld / 5; c.dz_push = Ld / 5; c.z_end = 2 * Ld; c.self_fields = false;
+        Config::Bunch b, d;
+        b.q = -1; b.mass = m; b.lifetime = ctau; b.gamma = g; b.daughter = 1; b.michel = true;
+        b.charge = 1e-15; b.nmacro = 200000; b.sigx = b.sigy = 1; b.sigz = 3; b.zeta_center = Lw - 500; b.seed = 5;
+        d.name = "electrons"; d.q = -1; d.mass = 1; d.gamma = g * 0.35 * m; d.product = true; d.seed = 99;
+        c.bunches = {b, d};
+        Simulation sim(c, comm);
+        sim.init();
+        double worst = 0, bal = 0, dq = 0, n0 = 0, q0 = 0, ndrop = 0, nel = 0;
+        std::vector<Particle> last;
+        for (int k = 0; k <= 10; ++k) {
+            double v[3] = {0, 0, 0};                   // muons, electrons, sum(w q)
+            const std::vector<Particle> P = sim.host_particles();
+            for (const auto& p : P) if (p.alive == 1) { v[p.sp == 0 ? 0 : 1] += 1; v[2] += p.w * p.q; }
+            comm.allreduce_sum(v, 3);
+            const std::vector<double> dr = sim.decay_dropped();
+            if (k == 0) { n0 = v[0]; q0 = v[2]; }
+            const double th = (1 - std::exp(-sim.s / Ld)) * (1 - fdrop);
+            if (k > 0) worst = std::max(worst, std::fabs(v[1] / n0 - th) / std::sqrt(th * (1 - th) / n0));
+            bal += std::fabs(v[0] + v[1] + dr[0] - n0);
+            dq = std::max(dq, std::fabs((v[2] + dr[1]) / q0 - 1));
+            if (k == 10) { last = P; ndrop = dr[0]; nel = v[1]; }
+            if (k < 10) sim.step();
+        }
+        check(n0 == 200000, "mu -> e: all muons loaded", n0, 200000, 0);
+        check(worst < 4, "mu -> e: electrons on 10 planes = N0 (1 - exp(-z/L)) (1 - f_removed) [sigma]", worst, 0, 4);
+        check(bal == 0, "mu -> e: muons + electrons + removed = N0 on every plane (no breeding)", bal, 0, 0);
+        check(dq < 1e-12, "mu -> e: charge of the particles + removed charge unchanged", dq, 0, 1e-12);
+        const double nd = nel + ndrop, sd = std::sqrt(fdrop * (1 - fdrop) / nd);
+        check(std::fabs(ndrop / nd - fdrop) < 4 * sd, "mu -> e, gamma = 5: removed fraction (v_z < 0.3 c) against the quadrature", ndrop / nd, fdrop, 4 * sd);
+        close("mu -> e, gamma = 5: removed fraction against (1 - beta)(1 + v) / (2 (1 - v beta))", ndrop / nd, (1 - beta) * (1 + vth) / (2 * (1 - vth * beta)), 0.1);
+        std::vector<double> E;
+        double bad = 0, vzmin = 1;
+        for (const auto& p : last) {
+            if (p.alive != 1 || p.sp == 0) continue;
+            const double gg = std::sqrt(1 + p.px * p.px + p.py * p.py + p.pz * p.pz);
+            E.push_back(gg); vzmin = std::min(vzmin, p.pz / gg);
+            if (p.sp != -1 || p.qm != -1 || p.q != -1) bad += 1;
+        }
+        std::sort(E.begin(), E.end());
+        const double n = double(E.size());
+        double ks = 0, em = 0;
+        for (size_t i = 0; i < E.size(); ++i) {
+            const double t = std::min(double(nb) - 1e-9, std::max(0.0, (E[i] - 1) / (emax - 1) * nb));
+            const int kk = int(t);
+            const double F = (H[kk] + (t - kk) * (H[kk + 1] - H[kk])) / H[nb];
+            ks = std::max(ks, std::max(std::fabs(F - i / n), std::fabs((i + 1) / n - F)));
+            em += E[i] / n;
+        }
+        check(bad == 0 && vzmin >= vth, "mu -> e: every electron has q/m = -1 and v_z >= 0.3 c", bad, 0, 0);
+        check(ks * std::sqrt(n) < 1.95, "mu -> e, gamma = 5: lab energy spectrum = boosted Michel, K-S D sqrt(n) (0.1 %: 1.95)", ks * std::sqrt(n), 0, 1.95);
+        info("mu -> e, gamma = 5: mean lab energy of the followed electrons [MeV]", em * MEC2_MEV, "all electrons: gamma * 36.98 = 184.9");
+        for (double gg : {2.0, 3.0, 10.0, 30.0, 100.0})
+            for (double v : {0.3, 0.8}) {
+                const double bb = std::sqrt(1 - 1 / (gg * gg));
+                info(strf("mu -> e: removed fraction for gamma_mu = %g, v_z < %g c", gg, v), (1 - bb) * (1 + v) / (2 * (1 - v * bb)), "massless electrons");
+            }
+    }
+    {   // (c)
+        const double g = 3, u = std::sqrt(g * g - 1), ctpi = 500, Lpi = u * ctpi, ctmu = 800;
+        const double ps = (M * M - m * m) / (2 * M * m), es = (M * M + m * m) / (2 * M * m);
+        Config c = base(4, 4, 8, 4000, 4000, Lw);
+        c.move_x = c.move_y = false; c.dz = Lpi / 5; c.dz_push = Lpi / 5; c.z_end = 2 * Lpi; c.self_fields = false;
+        Config::Bunch b, d, e;
+        b.q = 1; b.mass = M; b.lifetime = ctpi; b.gamma = g; b.daughter = 1;
+        b.charge = 1e-15; b.nmacro = 200000; b.sigx = b.sigy = 1; b.sigz = 3; b.zeta_center = Lw - 500; b.seed = 3;
+        d.name = "muons"; d.q = 1; d.mass = m; d.lifetime = ctmu; d.gamma = g * es; d.product = true; d.seed = 1234;
+        d.daughter = 2; d.michel = true;
+        e.name = "positrons"; e.q = 1; e.mass = 1; e.gamma = 100; e.product = true; e.seed = 77;
+        c.bunches = {b, d, e};
+        Simulation sim(c, comm);
+        sim.init();
+        double wpi = 0, wmu = 0, bal = 0, dq = 0, n0 = 0, q0 = 0, ne = 0, nr = 0;
+        for (int k = 0; k <= 10; ++k) {
+            double v[4] = {0, 0, 0, 0};                // pions, muons, positrons, sum(w q)
+            for (const auto& p : sim.host_particles()) if (p.alive == 1) { v[-p.sp] += 1; v[3] += p.w * p.q; }
+            comm.allreduce_sum(v, 4);
+            const std::vector<double> dr = sim.decay_dropped();
+            if (k == 0) { n0 = v[0]; q0 = v[3]; }
+            double tmu = 0;
+            const int nz = 400, nc = 200;
+            for (int i = 0; i < nz; ++i) {
+                const double zp = (i + 0.5) * sim.s / nz;
+                double a = 0;
+                for (int j = 0; j < nc; ++j) a += std::exp(-(sim.s - zp) / (ctmu * (g * ps * (-1 + (j + 0.5) * 2.0 / nc) + u * es)));
+                tmu += std::exp(-zp / Lpi) / Lpi * a / nc * sim.s / nz;
+            }
+            const double tpi = std::exp(-sim.s / Lpi);
+            if (k > 0) {
+                wpi = std::max(wpi, std::fabs(v[0] / n0 - tpi) / std::sqrt(tpi * (1 - tpi) / n0));
+                wmu = std::max(wmu, std::fabs(v[1] / n0 - tmu) / std::sqrt(tmu * (1 - tmu) / n0));
+            }
+            bal += std::fabs(v[0] + v[1] + v[2] + dr[0] - n0);
+            dq = std::max(dq, std::fabs((v[3] + dr[1]) / q0 - 1));
+            if (k == 10) { ne = v[2]; nr = dr[0]; }
+            if (k < 10) sim.step();
+        }
+        check(wpi < 4, "pi -> mu -> e: pions on 10 planes = N0 exp(-z/L_pi) [sigma]", wpi, 0, 4);
+        check(wmu < 4, "pi -> mu -> e: muons on 10 planes against the integral over the decay point [sigma]", wmu, 0, 4);
+        check(bal == 0, "pi -> mu -> e: pions + muons + positrons + removed = N0 on every plane", bal, 0, 0);
+        check(dq < 1e-12, "pi -> mu -> e: charge of the particles + removed charge unchanged", dq, 0, 1e-12);
+        info("pi -> mu -> e: positrons followed at 2 L_pi (of 200000)", ne, "the third population");
+        info("pi -> mu -> e: positrons removed as too slow (of 200000)", nr, "v_z < 0.3 c at the decay");
+    }
+    {   // (d)
+        Config c = base(16, 16, 33, 100, 100, 64);
+        Deck d;
+        d.set_code_units(c.Lu, c.Tu, c.nc);
+        d.read_constants();
+        int line = 1;
+        auto set = [&](const char* b, const char* key, const char* v) { d.set(b, key, v, line++); };
+        for (const char* b : {"bunch", "bunch2", "bunch3"}) {
+            set(b, "species", b[5] == '2' ? "pion+" : "muon-"); set(b, "charge", "1 pC"); set(b, "gamma", "5");
+            set(b, "sigma_x", "5 um"); set(b, "sigma_z", "5 um");
+        }
+        set("bunch3", "decay_products", "false");
+        c.parse_species(d);
+        c.parse_bunches(d);
+        const auto& B = c.bunches;
+        const bool ok = B.size() == 6 && B[0].daughter == 3 && B[0].michel && B[3].name == "bunch_electron" && B[3].q == -1 && B[3].mass == 1 &&
+                        B[1].daughter == 4 && B[4].name == "bunch2_muon+" && B[4].daughter == 5 && B[4].michel &&
+                        B[5].name == "bunch2_muon+_positron" && B[5].q == 1 && B[5].lifetime == 0 && B[2].daughter == -1;
+        check(ok, "deck: muon- -> bunch_electron; pion+ -> bunch2_muon+ -> bunch2_muon+_positron; off: none", double(B.size()), 6, 0);
     }
 }

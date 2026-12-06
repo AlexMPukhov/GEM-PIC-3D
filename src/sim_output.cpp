@@ -277,3 +277,21 @@ void Simulation::write_outputs(bool) {
         if (g.axis && fd) { std::snprintf(fn, sizeof fn, "/axis_%06ld.txt", istep); write_axis(g.dir + fn); }
     }
 }
+
+// ---------------------------------------------------------------- decay.txt
+// Decay products that the push in z cannot follow (v_z < 0.3 c, with plasma v_z < numerics.vz_min) are removed at
+// the decay; their number and charge since the start, summed over the ranks. Collective.
+std::vector<double> Simulation::decay_dropped() {
+    std::vector<double> v = drop_.size() == 2 ? drop_.host() : std::vector<double>(2, 0.0);
+    comm.allreduce_sum(v.data(), 2);
+    return v;
+}
+// decay.txt (with decay products): step, z [mm], macroparticles and charge [pC] of the removed products (cumulative)
+void Simulation::write_decay(FILE* f, bool header) {
+    const std::vector<double> v = decay_dropped();
+    if (!f) return;
+    if (header) std::fprintf(f, "# step  z[mm]  N_removed  Q_removed[pC]   decay products too slow for the push (v_z/c < %g), cumulative\n",
+                             cfg.plasma_on && cfg.vz_min > 0.3 ? cfg.vz_min : 0.3);
+    std::fprintf(f, "%6ld %10.5f %10ld %13.6e\n", istep, s * cfg.Lu * 1e3, long(v[0]), v[1] * cfg.nc * std::pow(cfg.Lu, 3) * e_SI * 1e12);
+    std::fflush(f);
+}

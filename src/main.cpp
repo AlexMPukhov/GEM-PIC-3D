@@ -62,6 +62,10 @@ int main(int argc, char** argv) {
             if (rs < 0) sim.diagnostics(f, true);
             FILE* fi = comm.rank == 0 && c.ionizing() ? open_table(c.dir + "/ionization.txt", rs) : nullptr;
             if (rs < 0) sim.write_ionization(fi, true);
+            bool products = false;
+            for (const auto& b : c.bunches) products = products || b.product;
+            FILE* fd = comm.rank == 0 && products ? open_table(c.dir + "/decay.txt", rs) : nullptr;
+            if (products && rs < 0) sim.write_decay(fd, true);
             char fn[64];
             // diag.txt and GUI frames every output.every steps (0: start and end only); output groups at their own periods
             // with them: bunches.txt (moments per beam species) and, with output.slice_length, slices_NNNNNN.txt
@@ -84,7 +88,7 @@ int main(int argc, char** argv) {
                 sim.step();
                 ++steps;
                 sim.write_ionization(fi, false);
-                if (c.every > 0 && sim.istep % c.every == 0) { sim.diagnostics(f, false); frame(); }
+                if (c.every > 0 && sim.istep % c.every == 0) { sim.diagnostics(f, false); frame(); if (products) sim.write_decay(fd, false); }
                 sim.write_outputs(false);
                 if (c.checkpoint_every > 0 && sim.istep % c.checkpoint_every == 0) sim.write_checkpoint();
                 if (c.walltime_hours > 0) {                // stop 1.5 mean step times before the limit (rank 0 decides)
@@ -102,12 +106,13 @@ int main(int argc, char** argv) {
                     }
                 }
             }
-            if (c.every <= 0 || sim.istep % c.every) { sim.diagnostics(f, false); frame(); }   // the last step
+            if (c.every <= 0 || sim.istep % c.every) { sim.diagnostics(f, false); frame(); if (products) sim.write_decay(fd, false); }   // the last step
             if (c.dump_particles) sim.dump_particles(c.dir + "/particles_end.txt");
             if (comm.rank == 0) {
                 std::fclose(f);
                 if (fi) std::fclose(fi);
                 if (fb) std::fclose(fb);
+                if (fd) std::fclose(fd);
                 const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
                 std::printf("done: %ld steps, %.1f s\n", sim.istep, sec);
             }

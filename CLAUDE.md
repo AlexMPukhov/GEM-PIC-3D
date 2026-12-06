@@ -159,9 +159,16 @@ Branch `rz-benchmarks` (2026-11-15):
   charge), `lifetime` (proper, 0 = stable), `decay`; in a bunch `species = <name>` and `decay = false`. Built in
   (src/species.cpp): electron, positron, proton, antiproton, muon-/muon+, pion-/pion+ (PDG masses, lifetimes
   2.1969811e-6 s and 2.6033e-8 s). Decay on by default for muons and pions: accepted by Alexander on 2026-12-06
-  (working choice). Decay = removal of the macroparticle, no daughters: Particle::life is the remaining proper
-  time, drawn once from the bunch seed and the particle index (independent of ranks, steps, restarts), reduced by
-  dz/u_z in push_one. Momenta are p/(m c) of the species, `energy` is kinetic. Limits: the push needs v_z > 0.3 c
+  (working choice). Particle::life is the remaining proper time, drawn once from the bunch seed and the particle
+  index (independent of ranks, steps, restarts), reduced by dz/u_z in push_one; when it is used up the particle
+  is removed, or converted. Decay products (Alexander, 2026-12-06: "add the correct pions decay with products.
+  take care the simulation stays numerically efficient and we don't breed too many macroparticles"; accepted,
+  working choice): pi+- -> mu+- nu, key `bunch.decay_products` (default on for pions), species key `daughter`.
+  One pion macroparticle BECOMES one muon macroparticle (same weight, charge, position; momentum of the two-body
+  decay, isotropic in the rest frame, key = bunch seed and Particle::id = index in the bunch; decay_two_body in
+  species.hpp); the list never grows. The muons live in a product bunch `<name>_muon+` appended by
+  Config::parse_bunches (Bunch::product, Bunch::daughter; PushCtx::dec per bunch index, at most 16 bunches); the
+  decay point inside the sub-step is reconstructed (`late`). Muons decay later and are removed. Check 36. Momenta are p/(m c) of the species, `energy` is kinetic. Limits: the push needs v_z > 0.3 c
   (deck error below beta 0.35); with plasma, beam particles below numerics.vz_min leave the beam list. Plasma
   species are still electrons and positive ions only. Checks 33-35 (tests/test_species.cpp, `build/lessons
   species`), tests/mpi_species.deck in tests/mpi.sh. Checkpoint format G3DCKPT2. Not done: nvcc compile and GPU run.

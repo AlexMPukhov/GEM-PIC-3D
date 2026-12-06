@@ -6,7 +6,7 @@ static std::vector<SpeciesDef> builtin_species() {
     const double mu = MUON_MEV / MEC2_MEV, pi = PION_MEV / MEC2_MEV, mp = 1836.15267343;
     return {{"electron", 1, -1, 0, true},      {"positron", 1, 1, 0, true},
             {"proton", mp, 1, 0, true},        {"antiproton", mp, -1, 0, true},
-            {"muon-", mu, -1, MUON_LIFETIME, true}, {"muon+", mu, 1, MUON_LIFETIME, true},
+            {"muon-", mu, -1, MUON_LIFETIME, true, "electron", true}, {"muon+", mu, 1, MUON_LIFETIME, true, "positron", true},
             {"pion-", pi, -1, PION_LIFETIME, true, "muon-"}, {"pion+", pi, 1, PION_LIFETIME, true, "muon+"}};
 }
 static std::string species_alias(const std::string& n) {
@@ -32,6 +32,9 @@ void Config::parse_species(const Deck& d) {
         if (s.lifetime < 0) throw std::runtime_error(b + ".lifetime must be >= 0 (0: stable)");
         s.decay = d.flag(b, "decay", true);
         s.daughter = d.str(b, "daughter", "");
+        const std::string mode = d.str(b, "decay_mode", "two_body");
+        if (mode != "two_body" && mode != "michel") throw std::runtime_error(b + ".decay_mode must be two_body or michel");
+        s.michel = mode == "michel";
         species_defs.push_back(s);
     }
     // daughter: a known lighter species of the same charge (two-body decay with a massless neutral particle)

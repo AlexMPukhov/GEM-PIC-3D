@@ -82,12 +82,12 @@ void Config::parse_bunches(const Deck& d) {
     }
     // decay with products (bunch.decay_products, default on): a bunch of the daughter species for every bunch of
     // a decaying species with a daughter, after the bunches of the deck; nothing is loaded into it
-    const size_t nuser = bunches.size();
-    for (size_t k = 0; k < nuser; ++k) {
+    // (a product bunch can decay further: pion -> muon -> electron; one switch for the chain)
+    for (size_t k = 0; k < bunches.size(); ++k) {
         const std::string b = blocks[k];
         const SpeciesDef* sd = find_species(bunches[k].species);
         const bool can = sd && !sd->daughter.empty() && bunches[k].lifetime > 0;
-        if (d.has(b, "decay_products") && !can && d.flag(b, "decay_products", false))
+        if (!bunches[k].product && d.has(b, "decay_products") && !can && d.flag(b, "decay_products", false))
             throw std::runtime_error(b + ".decay_products: the particle " + bunches[k].species + " has no decay with products (or decay = false)");
         if (!can || !d.flag(b, "decay_products", true)) continue;
         const SpeciesDef* t = find_species(sd->daughter);
@@ -96,11 +96,14 @@ void Config::parse_bunches(const Deck& d) {
         u.lifetime = t->decay ? t->lifetime / Tu : 0;
         // mean gamma of the daughters: gamma of the parent times E* / (m c^2)
         u.gamma = bunches[k].gamma * (sd->mass * sd->mass + t->mass * t->mass) / (2 * sd->mass * t->mass);
-        u.zeta_center = bunches[k].zeta_center; u.seed = bunches[k].seed; u.product = true;
+        if (sd->michel) u.gamma = bunches[k].gamma * 0.35 * sd->mass / t->mass;   // <E*> = 7/20 M c^2
+        // its own key for the decays of the daughters (the particle ids are those of the parents)
+        u.zeta_center = bunches[k].zeta_center; u.seed = (unsigned long)(species_mix(bunches[k].seed) >> 16); u.product = true;
+        bunches[k].michel = sd->michel;
         for (const auto& o : bunches) if (o.name == u.name) throw std::runtime_error(b + ": the name '" + u.name + "' of its decay products is taken");
         if (bunches.size() >= 16) throw std::runtime_error(b + ".decay_products: at most 16 bunches (with the product bunches)");
         bunches[k].daughter = int(bunches.size());
-        bunches.push_back(u);
+        bunches.push_back(u); blocks.push_back(b);
     }
     if (bunches.empty()) { nmacro = 0; charge = 0; gamma = 1; zeta_center = 0.75 * Lwin; return; }
     const Bunch& f = bunches[0];
