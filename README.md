@@ -318,8 +318,9 @@ bunch2 {
   −τ ln U, at the start, from the seed of its bunch and its index in the bunch. The push integrates its proper time,
   dτ = dt/γ = dz/(c u_z), with the RK4 weights; when the time is used up the particle decays. The result does not
   depend on the number of ranks, the threads, the steps or a restart (the remaining time is part of the particle).
-- **Decay products, π± → μ± ν** (`bunch.decay_products`, on by default for pions: decay with products accepted by
-  A. Pukhov on 2026-12-06, with the condition that the number of macroparticles does not grow): a decayed pion
+- **Decay products, π± → μ± ν** (`bunch.decay_products`, on by default for pions and muons, in the whole VLPL family:
+  accepted by A. Pukhov on 2026-12-06, with the condition that the number of macroparticles does not grow;
+  `decay_products = off` is the switch): a decayed pion
   macroparticle *becomes* one muon macroparticle of the same weight, charge and position. No particle is created,
   the list never grows, the charge on the grid is unchanged. The branching ratio is taken as 100 % (real: 99.988 %).
   In the pion rest frame the muon has p* = (m_π² − m_μ²)/(2 m_π) = 29.792 MeV/c in an isotropic direction (two

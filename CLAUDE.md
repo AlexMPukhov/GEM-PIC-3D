@@ -163,8 +163,9 @@ Branch `rz-benchmarks` (2026-11-15):
   index (independent of ranks, steps, restarts), reduced by dz/u_z in push_one; when it is used up the particle
   is removed, or converted. Decay products (Alexander, 2026-12-06: "add the correct pions decay with products.
   take care the simulation stays numerically efficient and we don't breed too many macroparticles"; accepted,
-  working choice): pi+- -> mu+- nu, key `bunch.decay_products` (default on for pions and muons; the default is
-  Claude's proposal, not yet confirmed by Alexander), species key `daughter`. Then (Alexander, 2026-12-06: "yes,
+  working choice): pi+- -> mu+- nu, key `bunch.decay_products` (default on for pions and muons: Alexander, 2026-12-06,
+  "decay_products = on as the default for the whole VLPL family"; accepted on 2026-12-06, working choice;
+  `decay_products = off` removes the decayed particle), species key `daughter`. Then (Alexander, 2026-12-06: "yes,
   add the muon product too") mu -> e nu nu with the Michel spectrum (species key `decay_mode = michel`,
   michel_pstar in species.hpp), same one-to-one rule; products with v_z < 0.3 c (plasma: vz_min) are removed at
   the decay and counted (Simulation::drop_, decay.txt, checkpoint G3DCKPT3). Product bunches `<name>_mu`,
