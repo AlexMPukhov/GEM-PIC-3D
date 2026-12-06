@@ -56,4 +56,32 @@ sys.exit(0 if ok else 1)
 PY
 done
 rm -rf "$OUT"
+# other particle species with decay (tests/mpi_species.deck): diag.txt and bunches.txt (the surviving particles of
+# every bunch) must agree with one rank, the axis lineouts to float rounding
+DECK=$(dirname "$0")/mpi_species.deck
+echo "$(basename "$DECK"):"
+OUT=$(mktemp -d)
+"$BIN" "$DECK" output.dir="$OUT/np1" > "$OUT/np1.log"
+for P in 2 3 4; do
+  mpirun $FLAGS -np $P "$BIN" "$DECK" output.dir="$OUT/np$P" > "$OUT/np$P.log"
+  python3 - "$OUT/np1" "$OUT/np$P" $P << 'PY' || fail=1
+import sys, glob, os, numpy as np
+a, b, P = sys.argv[1], sys.argv[2], sys.argv[3]
+r = np.loadtxt(a + "/diag.txt"); x = np.loadtxt(b + "/diag.txt")
+d = np.abs(x - r) / (np.abs(r) + 1e-300) if r.shape == x.shape else np.array([np.inf])
+w = 0.0
+for f in glob.glob(a + "/axis_*.txt"):
+    A = np.loadtxt(f); B = np.loadtxt(b + "/" + os.path.basename(f))
+    w = max(w, (np.abs(A - B).max(axis=0) / (np.abs(A).max(axis=0) + 1e-300))[1:].max())
+rows = lambda p: [l.split() for l in open(p + "/bunches.txt") if l[0] != "#"]
+ra, rb = rows(a), rows(b)
+same_n = len(ra) == len(rb) and all(u[2:4] == v[2:4] for u, v in zip(ra, rb))
+q = max(abs(float(u[k]) - float(v[k])) / (abs(float(u[k])) + 1e-2) for u, v in zip(ra, rb) for k in range(4, len(u))) if same_n else np.inf
+last = {u[2]: u[3] for u in ra}
+ok = d.max() < 1e-9 and w < 1e-5 and same_n and q < 1e-6
+print("mpi species: %s ranks  diag %.1e, axis %.1e, bunches.txt particle numbers %s (moments %.1e); left: %s  %s" % (P, d.max(), w, "equal" if same_n else "differ", q, ", ".join("%s %s" % kv for kv in last.items()), "PASS" if ok else "FAIL"))
+sys.exit(0 if ok else 1)
+PY
+done
+rm -rf "$OUT"
 [ $fail = 0 ] && echo "MPI: ALL PASSED" || { echo "MPI: FAILED"; exit 1; }

@@ -18,13 +18,20 @@ void Config::parse_bunches(const Deck& d) {
             bunches.push_back(u);
             continue;
         }
+        // the particle: a built-in one or a block species; decay of an unstable particle unless bunch.decay = false
         const std::string sp = d.str(b, "species", "electron");
-        if (sp == "positron") u.q = 1;
-        else if (sp != "electron") throw std::runtime_error(b + ".species must be electron or positron");
+        const SpeciesDef* sd = find_species(sp);
+        if (!sd) {
+            std::string l;
+            for (const auto& s : species_defs) l += (l.empty() ? "" : ", ") + s.name;
+            throw std::runtime_error(b + ".species: unknown particle '" + sp + "' (known: " + l + "; others: a block species with name, mass, charge)");
+        }
+        u.species = sd->name; u.q = sd->q; u.mass = sd->mass;
+        u.lifetime = d.flag(b, "decay", sd->decay) ? sd->lifetime / Tu : 0;
         u.charge = std::fabs(d.num(b, "charge", Kind::Charge));
         const int ng = d.has(b, "energy") + d.has(b, "gamma") + d.has(b, "gamma_function");
         if (ng != 1) throw std::runtime_error(b + ": give one of energy, gamma, gamma_function");
-        u.gamma = d.has(b, "gamma") ? d.num(b, "gamma", Kind::None) : d.has(b, "energy") ? 1 + d.num(b, "energy", Kind::Energy) / 0.51099895e6 : 2;
+        u.gamma = d.has(b, "gamma") ? d.num(b, "gamma", Kind::None) : d.has(b, "energy") ? 1 + d.num(b, "energy", Kind::Energy) / (MEC2_MEV * 1e6 * u.mass) : 2;   // energy: kinetic, of one particle
         if (!(u.gamma > 1)) throw std::runtime_error(b + ": gamma must be > 1");
         if (d.str(b, "distribution_r", "gaussian") != "function") { u.sigx = L(b, "sigma_x"); u.sigy = Ld(b, "sigma_y", u.sigx); }
         const std::string dz = d.str(b, "distribution_z", "gaussian");
@@ -104,7 +111,7 @@ void Simulation::load_bunch() {
     std::mt19937_64 rng(B.seed);
     std::normal_distribution<double> G(0, 1);
     std::uniform_real_distribution<double> U(-0.5, 0.5);
-    const double Ne = B.charge / e_SI;
+    const double Ne = B.charge / (std::fabs(B.q) * e_SI);   // real particles
     const double W = (B.nmacro > 0 ? Ne / B.nmacro : 0) / (cfg.nc * std::pow(cfg.Lu, 3));   // code weight
     const double p0 = std::sqrt(B.gamma * B.gamma - 1);
     const int M = B.noise == "fawley" ? B.beamlet : 1;
@@ -203,7 +210,9 @@ void Simulation::load_bunch() {
             p.x = x - vx * zz / vz + 0.5 * cfg.Lx; p.y = y - vy * zz / vz + yoff;
             p.zeta = B.zeta_center + zz / vz;
             p.px = px; p.py = py; p.pz = pz; p.w = W; p.alive = 1;
-            p.q = B.q; p.qm = B.q; p.sp = -int(kb); p.z = 0;
+p.q = B.q; p.qm = B.q / B.mass; p.sp = -int(kb); p.z = 0;
+            // unstable: the proper time of the decay, exponential with the lifetime (key: seed, index in the bunch)
+            if (B.lifetime > 0) p.life = decay_time(B.lifetime, B.seed, (unsigned long long)(ib * M + j));
             int hc; double f;
             zh.locate(p.zeta, hc, f);
             if (p.zeta < 0 || hc > N - 2 || p.y < ylo || p.y > yhi) { if (comm.rank == 0) ++lost_total; continue; }

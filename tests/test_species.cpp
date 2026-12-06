@@ -1,0 +1,187 @@
+// Tests: bunch particles of any charge and mass (bunch.species, blocks species), decay of unstable particles.
+#include "test_util.hpp"
+#include "sim_kernels.hpp"
+
+// one particle through the push kernel in uniform grid fields E_z = Ez, B_z = Bz, from z = 0 to z = Z
+static Particle push_uniform(double Ez, double Bz, double qm, Particle p, double Z, double dz_push) {
+    const int nx = 4, ny = 4, ns = 8;
+    const double h = 100;
+    std::vector<float> F(size_t(6) * (ns + 2) * nx * ny, 0.0f);
+    for (int n = 0; n < ns + 2; ++n)
+        for (int i = 0; i < nx * ny; ++i) {
+            F[(size_t(2) * (ns + 2) + n) * nx * ny + i] = float(Ez);
+            F[(size_t(5) * (ns + 2) + n) * nx * ny + i] = float(Bz);
+        }
+    PushCtx c{};
+    c.F = F.data(); c.a = 0; c.ns = ns; c.N = ns + 1; c.nx = nx; c.ny = ny; c.nk = nx * ny; c.self = 1; c.yf = 1;
+    c.dx = c.dy = 1; c.Lx = c.Ly = 4;
+    c.zax.uniform = 1; c.zax.x0 = 0; c.zax.ih = 1 / h; c.zax.n = ns + 1;
+    c.dz_push = dz_push; c.push_phase = 1; c.zhand = -1e300; c.zmax = 1e300; c.ylo = -1e300; c.yhi = 1e300;
+    c.s1 = Z; c.vz_min = 0; c.freeze = 0; c.hmin = 1e300;
+    p.qm = qm; p.alive = 1; p.sp = 0;
+    push_one(c, p, 0.0);
+    return p;
+}
+
+// 33. Orbits in uniform fields for any charge-to-mass ratio (push kernel; momenta u = p / (m c), q/m in e/m_e).
+//     (a) E_z: gamma(z) = gamma_0 + (q/m) E z exactly; the slippage zeta - zeta_0 = z - (u_1 - u_0) / ((q/m) E)
+//     with the exact (gamma - u_z)/u_z (no 1/(2 gamma^2)); the proper time (acosh gamma_1 - acosh gamma_0) /
+//     ((q/m) E), which the decay uses. A muon from beta = 0.6 to gamma = 3, and a particle with q = 2 e,
+//     m = 7.3 m_e decelerated from gamma = 2 to 1.3 (beta 0.87 -> 0.64).
+//     (b) B_z: the transverse momentum turns by theta = (q/m) B z / u_z, the orbit is a helix.
+void test_species_orbits() {
+    struct Case { const char* name; double qm, g0, g1; };
+    const double mu = MUON_MEV / MEC2_MEV;
+    for (const Case& k : {Case{"muon-, beta 0.6 -> gamma 3", -1 / mu, 1.25, 3.0}, Case{"q = 2 e, m = 7.3 m_e, gamma 2 -> 1.3", 2 / 7.3, 2.0, 1.3}}) {
+        const double Z = 100, Ez = double(float((k.g1 - k.g0) / (Z * k.qm))), a = k.qm * Ez;
+        const double u0 = std::sqrt(k.g0 * k.g0 - 1), g1 = k.g0 + a * Z, u1 = std::sqrt(g1 * g1 - 1);
+        Particle p{};
+        p.pz = u0; p.zeta = 600; p.x = p.y = 2; p.life = 1e6;
+        const Particle r = push_uniform(Ez, 0, k.qm, p, Z, 0.25);
+        const std::string tag = strf("uniform E_z (%s): ", k.name);
+        close(tag + "gamma = gamma_0 + (q/m) E z", gamma_of(r), g1, 1e-9);
+        close(tag + "slippage, exact (gamma - u_z)/u_z", r.zeta - 600, Z - (u1 - u0) / a, 1e-8);
+        close(tag + "proper time (acosh g_1 - acosh g_0) m/(q E)", 1e6 - r.life, (std::acosh(g1) - std::acosh(k.g0)) / a, 1e-8);
+    }
+    for (double qm : {-1 / mu, 2 / 7.3}) {
+        const double Z = 200, pz = 1.2, px0 = 0.3, py0 = -0.1, Bz = double(float(2.5 * pz / (Z * qm))), th = qm * Bz * Z / pz;
+        Particle p{};
+        p.px = px0; p.py = py0; p.pz = pz; p.zeta = 700; p.x = p.y = 2;
+        const Particle r = push_uniform(0, Bz, qm, p, Z, 0.25);
+        const double px1 = px0 * std::cos(th) + py0 * std::sin(th), py1 = -px0 * std::sin(th) + py0 * std::cos(th);
+        const double x1 = 2 + (px0 * std::sin(th) + py0 * (1 - std::cos(th))) / (qm * Bz);
+        const double y1 = 2 + (py0 * std::sin(th) - px0 * (1 - std::cos(th))) / (qm * Bz);
+        const double g = std::sqrt(1 + px0 * px0 + py0 * py0 + pz * pz);
+        const std::string tag = strf("uniform B_z (q/m = %.4g, turn of %.3g rad): ", qm, th);
+        const double dp = std::hypot(r.px - px1, r.py - py1) / std::hypot(px0, py0), dr = std::hypot(r.x - x1, r.y - y1) / std::hypot(x1 - 2, y1 - 2);
+        check(dp < 1e-9, tag + "momentum on the helix", dp, 0, 1e-9);
+        check(dr < 1e-9, tag + "position on the helix", dr, 0, 1e-9);
+        close(tag + "slippage -(gamma - u_z) z / u_z", r.zeta - 700, -(g - pz) * Z / pz, 1e-10);
+    }
+}
+
+// one particle of a bunch block through a quadrupole of the whole simulation (the loader sets q/m)
+static double quad_end(Config::Bunch b, double G, double L, bool y) {
+    Config c = base(4, 4, 8, 200, 200, 400);
+    c.move_x = c.move_y = false; c.dz = L / 4; c.dz_push = L / 4; c.z_end = L; c.self_fields = false;
+    Magnet m{};
+    m.kind = 0; m.z0 = 0; m.z1 = L; m.g = G; m.R = 1e300; m.dsmax = 0.02 * L;
+    c.magnets = {m};
+    b.charge = 1e-18; b.nmacro = 1; b.zeta_center = 350; b.x0 = y ? 0 : 1; b.y0 = y ? 1 : 0;
+    c.bunches = {b};
+    Simulation sim(c, comm);
+    sim.init();
+    while (!sim.finished()) sim.step();
+    const Particle p = sim.host_particles()[0];
+    return y ? p.y + sim.Y0 : p.x + sim.X0;
+}
+
+// 34. The species of a bunch in the whole simulation. (a) A quadrupole with G = -k u m / q (sqrt(k) L = 1) focuses
+//     any particle in x: x = x0 cos(1), y = y0 cosh(1); muon+ and a particle with q = -2 e, m = 7.3 m_e at gamma = 3.
+//     (b) The deck: bunch.species = muon- gives the PDG mass and lifetime, energy = 1 GeV is the kinetic energy;
+//     a block species with mass, charge, lifetime. (c) The fields of a bunch of charge Q do not depend on the
+//     charge of one particle: q = 2 e, m = 7.3 m_e against positrons (same Q, gamma), and it has half the particles.
+//     (d) bunches.txt: Q and the kinetic energy (gamma - 1) m c^2 of muons.
+void test_species_bunch() {
+    const double mu = MUON_MEV / MEC2_MEV, L = 2000, k = 1 / (L * L), g = 3, u = std::sqrt(g * g - 1);
+    struct Sp { const char* name; double q, mass; };
+    for (const Sp& s : {Sp{"muon+", 1, mu}, Sp{"q = -2 e, m = 7.3 m_e", -2, 7.3}}) {
+        Config::Bunch b;
+        b.q = s.q; b.mass = s.mass; b.gamma = g;
+        const double G = -k * u * s.mass / s.q;
+        close(strf("quadrupole, %s: x = x0 cos(sqrt(k) L)", s.name), quad_end(b, G, L, false), std::cos(1.0), 1e-4);
+        close(strf("quadrupole, %s: y = y0 cosh(sqrt(k) L)", s.name), quad_end(b, G, L, true), std::cosh(1.0), 1e-4);
+    }
+    {
+        Config c = base(8, 8, 9, 100, 100, 100);
+        Deck d;
+        d.set_code_units(c.Lu, c.Tu, c.nc);
+        d.read_constants();
+        int line = 1;
+        auto set = [&](const char* b, const char* key, const char* v) { d.set(b, key, v, line++); };
+        set("species", "name", "alpha"); set("species", "mass", "3.727379 GeV/c^2"); set("species", "charge", "2");
+        set("species", "lifetime", "1 ns");
+        set("bunch", "species", "muon-"); set("bunch", "charge", "1 pC"); set("bunch", "energy", "1 GeV");
+        set("bunch", "sigma_x", "5 um"); set("bunch", "sigma_z", "5 um");
+        set("bunch2", "species", "alpha"); set("bunch2", "charge", "1 pC"); set("bunch2", "gamma", "5");
+        set("bunch2", "sigma_x", "5 um"); set("bunch2", "sigma_z", "5 um"); set("bunch2", "decay", "false");
+        set("bunch3", "species", "pi+"); set("bunch3", "charge", "1 pC"); set("bunch3", "gamma", "5");
+        set("bunch3", "sigma_x", "5 um"); set("bunch3", "sigma_z", "5 um");
+        c.parse_species(d);
+        c.parse_bunches(d);
+        const Config::Bunch& m = c.bunches[0];
+        close("deck, species = muon-: mass [m_e]", m.mass, 206.7682830, 1e-9);
+        close("deck, species = muon-: lifetime [s]", m.lifetime * c.Tu, 2.1969811e-6, 1e-12);
+        close("deck, species = muon-: energy = 1 GeV is kinetic, gamma", m.gamma, 1 + 1000 / 105.6583755, 1e-12);
+        check(m.q == -1, "deck, species = muon-: charge [e]", m.q, -1, 0);
+        close("deck, block species (3.727379 GeV/c^2, charge 2): mass [m_e]", c.bunches[1].mass, 3727.379 / MEC2_MEV, 1e-9);
+        check(c.bunches[1].q == 2 && c.bunches[1].lifetime == 0, "deck, block species: charge 2 e, decay = false", c.bunches[1].q, 2, 0);
+        close("deck, species = pi+: lifetime [s]", c.bunches[2].lifetime * c.Tu, 2.6033e-8, 1e-12);
+        close("deck, species = pi+: mass [m_e]", c.bunches[2].mass, 139.57039 / MEC2_MEV, 1e-12);
+    }
+    auto run = [&](double q, double mass, double& W, double& Q, double& E) {
+        const double sig = 6.0, Lw = 96;
+        Config c = base(32, 32, 65, 30 * sig, 30 * sig, Lw);
+        Config::Bunch b;
+        b.q = q; b.mass = mass; b.gamma = 1000; b.sigx = b.sigy = sig; b.sigz = 6; b.charge = 10e-12; b.nmacro = 50000;
+        b.zeta_center = 0.5 * Lw;
+        c.bunches = {b};
+        c.dz = 50; c.dz_push = 50; c.freeze_bunch = true;
+        Simulation sim(c, comm);
+        sim.init();
+        sim.step();
+        W = 0;
+        for (const auto& p : sim.host_particles()) W += p.w;
+        FILE* f = std::tmpfile();
+        sim.write_bunches(f, false);
+        std::rewind(f);
+        char name[64]; long st, n; double z;
+        Q = E = 0;
+        if (std::fscanf(f, "%ld %lf %63s %ld %lf %lf", &st, &z, name, &n, &Q, &E) != 6) Q = E = -1;
+        std::fclose(f);
+        return sim.F.host();
+    };
+    double W1, W2, Q1, Q2, E1, E2;
+    const std::vector<float> a = run(1, 1, W1, Q1, E1), b = run(2, 7.3, W2, Q2, E2);
+    double dmax = 0, m = 0;
+    for (size_t i = 0; i < a.size(); ++i) { dmax = std::max(dmax, double(std::fabs(a[i] - b[i]))); m = std::max(m, double(std::fabs(a[i]))); }
+    check(m > 0 && dmax < 1e-5 * m, "bunch of q = 2 e particles: fields = those of positrons of the same Q", dmax / m, 0, 1e-5);
+    close("bunch of q = 2 e particles: half the number of particles", W2, 0.5 * W1, 1e-12);
+    close("bunches.txt, q = 2 e, m = 7.3 m_e: Q [pC]", Q2, 10.0, 1e-6);
+    close("bunches.txt, q = 2 e, m = 7.3 m_e: kinetic energy [MeV]", E2, 999 * 7.3 * MEC2_MEV, 1e-6);
+}
+
+// 35. Decay. 200000 test particles of a species with c tau = 500 k0^-1 drift at gamma = 3 (u = 2.83): the
+//     surviving fraction on the planes z = 1/5 ... 2 decay lengths against exp(-z / (u c tau)) (time dilation:
+//     t / (gamma tau) = z / (u c tau)), within 4 standard deviations of the binomial; with bunch.decay = false
+//     (lifetime 0) all survive. The decay time of a particle is drawn once from its bunch's seed and its index.
+void test_species_decay() {
+    const double g = 3, u = std::sqrt(g * g - 1), ctau = 500, Ld = u * ctau;
+    for (int on = 1; on >= 0; --on) {
+        Config c = base(4, 4, 8, 200, 200, 400);
+        c.move_x = c.move_y = false; c.dz = Ld / 5; c.dz_push = Ld / 5; c.z_end = 2 * Ld; c.self_fields = false;
+        Config::Bunch b;
+        b.q = 1; b.mass = PION_MEV / MEC2_MEV; b.lifetime = on ? ctau : 0; b.gamma = g;
+        b.charge = 1e-15; b.nmacro = 200000; b.sigx = b.sigy = 1; b.sigz = 3; b.zeta_center = 380;
+        c.bunches = {b};
+        Simulation sim(c, comm);
+        sim.init();
+        double worst = 0, f10 = 0;
+        long n0 = 0;
+        for (int k = 0; k <= 10; ++k) {
+            double n = 0;
+            for (const auto& p : sim.host_particles()) if (p.alive == 1) n += 1;
+            comm.allreduce_sum(&n, 1);
+            if (k == 0) n0 = long(n);
+            const double f = n / n0, th = on ? std::exp(-sim.s / Ld) : 1.0;
+            if (on && k > 0) worst = std::max(worst, std::fabs(f - th) / std::sqrt(th * (1 - th) / n0));
+            if (k == 10) f10 = f;
+            if (k < 10) sim.step();
+        }
+        if (on) {
+            check(n0 == 200000, "decay: all particles loaded", double(n0), 200000, 0);
+            check(worst < 4, "decay, gamma = 3: surviving fraction = exp(-z/(u c tau)), worst of 10 planes [sigma]", worst, 0, 4);
+            close("decay, gamma = 3: surviving fraction after 2 decay lengths", f10, std::exp(-2.0), 0.03);
+        } else check(f10 == 1, "decay = false: all particles survive", f10, 1, 0);
+    }
+}

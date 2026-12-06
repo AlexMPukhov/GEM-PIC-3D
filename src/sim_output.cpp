@@ -7,7 +7,7 @@ void Simulation::diagnostics(FILE* f, bool header) {
         for (FILE* out : {f, stdout}) if (out) std::fprintf(out, "# step  z[mm]  N_alive  <x>[um] <y>[um] <zeta>[um]  rms_x rms_y rms_zeta[um]  <px> <py> <pz> <gamma> "
                         "<p.khat>  rms_pz  eta_rel[FWHM] a_env  W_field[J] W_kin[J]  N_trapped Q_trapped[pC]%s\n",
                         cfg.mobile_ions() ? "  max_Zni/n0(axis)" : "");
-    double S[19] = {0};
+    double S[20] = {0};
     for (auto& p : host_particles()) {
         if (p.alive != 1) continue;
         if (!is_bunch(p.sp)) { S[17] += 1; S[18] += p.q * p.w; continue; }   // trapped plasma electrons
@@ -18,10 +18,11 @@ void Simulation::diagnostics(FILE* f, bool header) {
                             p.px * laser.kx + p.pz * laser.kz, p.pz * p.pz, et};
         for (int k = 0; k < 14; ++k) S[k] += p.w * v[k];
         S[14] += 1;
+        S[19] += p.w * (g - 1) * p.q / p.qm;                 // kinetic energy in m_e c^2: mass = q / (q/m)
     }
     S[15] = cfg.self_fields ? local_field_energy() : 0;
     S[16] = double(lost_total);
-    comm.allreduce_sum(S, 19);
+    comm.allreduce_sum(S, 20);
     field_energy = S[15];
     const double w = S[0] > 0 ? S[0] : 1;
     auto m = [&](int k) { return S[k] / w; };
@@ -34,7 +35,7 @@ void Simulation::diagnostics(FILE* f, bool header) {
     const double aenv = laser.on ? laser.a0 * laser.envelope(m(13)) : 0;
     const double Efield = me_SI * c_SI * c_SI / (cfg.Lu * e_SI);
     const double Wf = field_energy * eps0 * Efield * Efield * std::pow(cfg.Lu, 3);
-    const double Wk = (S[10] - S[0]) * cfg.nc * std::pow(cfg.Lu, 3) * me_SI * c_SI * c_SI;   // sum of w (gamma - 1)
+    const double Wk = S[19] * cfg.nc * std::pow(cfg.Lu, 3) * me_SI * c_SI * c_SI;   // sum of w m (gamma - 1)
     const double Qtr = S[18] * cfg.nc * std::pow(cfg.Lu, 3) * e_SI * 1e12;
     char line[600];
     std::snprintf(line, sizeof line, "%6ld %10.5f %8ld %10.4f %10.4f %10.4f %9.4f %9.4f %9.4f %12.6e %12.6e %14.8e %14.8e %14.8e %11.4e %8.4f %8.4f %11.4e %11.4e %8ld %11.4e\n",
@@ -226,7 +227,8 @@ void Simulation::write_axis(const std::string& file) {
     std::fclose(f);
 }
 
-// beam_<species>_NNNNNN.txt (native beam output of a group): x, y, zeta [um], p [m c], weight in real particles
+// beam_<species>_NNNNNN.txt (native beam output of a group): x, y, zeta [um], p [m c] (m: the mass of the species),
+// weight in real particles
 void Simulation::write_beams_native(const Config::OutGroup& g) {
     std::vector<double> mine;
     for (const auto& p : host_particles()) {

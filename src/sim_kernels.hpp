@@ -135,6 +135,12 @@ HD inline void push_one(const PushCtx& c, Particle& p, double z0) {
             return;
         }
         const double w = ds / 6;
+        if (p.life > 0) {
+            // unstable particle: its proper time advances by dtau = dt / gamma = dz / u_z (the same RK4 weights);
+            // it decays (is removed, no daughters) when the proper time drawn at the start is used up
+            p.life -= w * (1 / Y.pz + 2 / (Y.pz + 0.5 * ds * k1.pz) + 2 / (Y.pz + 0.5 * ds * k2.pz) + 1 / (Y.pz + ds * k3.pz));
+            if (!(p.life > 0)) { p.life = 0; p.alive = 0; return; }
+        }
         Y.x += w * (k1.x + 2 * k2.x + 2 * k3.x + k4.x); Y.y += w * (k1.y + 2 * k2.y + 2 * k3.y + k4.y);
         Y.zeta += w * (k1.zeta + 2 * k2.zeta + 2 * k3.zeta + k4.zeta);
         Y.px += w * (k1.px + 2 * k2.px + 2 * k3.px + k4.px); Y.py += w * (k1.py + 2 * k2.py + 2 * k3.py + k4.py);

@@ -242,7 +242,23 @@ Config Config::from_deck(const Deck& d) {
     if (!(c.trap_advance >= 1)) throw std::runtime_error("numerics.trap_advance must be >= 1");
     if ((c.plasma_on || !c.glasers.empty()) && !c.self_fields)
         throw std::runtime_error("numerics.self_fields = false is for test particles in the analytic laser only (no plasma, no grid lasers)");
+    c.parse_species(d);
     c.parse_bunches(d);
+    // slow (heavy) bunches: the push in z needs v_z > 0.3 c; with plasma a beam particle slower than vz_min leaves
+    // the beam list and streams with the plasma
+    for (const auto& b : c.bunches) {
+        const double beta = std::sqrt(1 - 1 / (b.gamma * b.gamma));
+        char t[300];
+        if (beta < 0.35) {
+            std::snprintf(t, sizeof t, "bunch %s: beta = %.3g; the push with z as the time needs v_z > 0.3 c", b.name.c_str(), beta);
+            throw std::runtime_error(t);
+        }
+        if (c.plasma_on && beta < 1.02 * c.vz_min) {
+            std::snprintf(t, sizeof t, "bunch %s: beta = %.3g is not above numerics.vz_min = %g, its particles would leave the beam list; "
+                          "lower numerics.vz_min (and vz_beam)", b.name.c_str(), beta, c.vz_min);
+            throw std::runtime_error(t);
+        }
+    }
     c.parse_external(d);
     c.dir = d.str("output", "dir", "out");
     c.every = int(d.integer("output", "every", 10));
@@ -363,16 +379,25 @@ void Config::summary(FILE* f, int ranks) const {
         std::fprintf(f, "  laser: a0 = %g, lambda = %.4g um, angle = %.4g rad, %s, tau_FWHM = %.4g ps, start/stop %.3g/%.3g FWHM\n",
                      a0, lambda0 / kL * 1e6, theta, pol.c_str(), tau * Tu * 1e12, start_fwhm, stop_fwhm);
     else std::fprintf(f, "  laser: off\n");
+    // the particle of a bunch: name, and for others than electrons and positrons mass, charge, lifetime
+    auto sp_text = [&](const Bunch& b) {
+        char t[200];
+        if (b.mass == 1 && std::fabs(b.q) == 1) return std::string(b.q > 0 ? "positrons" : "electrons");
+        int l = std::snprintf(t, sizeof t, "%s (m = %.9g m_e, q = %g e", b.species.c_str(), b.mass, b.q);
+        if (b.lifetime > 0) l += std::snprintf(t + l, sizeof t - l, ", decay with tau = %.6g s", b.lifetime * Tu);
+        std::snprintf(t + l, sizeof t - l, ")");
+        return std::string(t);
+    };
     for (const auto& b : bunch_list())
         if (b.from_file)
             std::fprintf(f, "  bunch %s: %s from %s\n    Q = %.6g pC, gamma = %.8g (%.6g MeV), dE/E = %.4g, sigma = %.5g x %.5g um, "
                          "eps_n = %.5g x %.5g um, sigma_z = %.5g um, centre zeta = %.6g um, %ld macroparticles\n", b.name.c_str(),
-                         b.q > 0 ? "positrons" : "electrons", b.file_info.c_str(), b.charge * 1e12, b.gamma, (b.gamma - 1) * 0.51099895,
+                         sp_text(b).c_str(), b.file_info.c_str(), b.charge * 1e12, b.gamma, (b.gamma - 1) * MEC2_MEV * b.mass,
                          b.file_espread, b.sigx * um, b.sigy * um, b.file_emitx * um, b.file_emity * um, b.sigz * um,
                          b.zeta_center * um, b.nmacro);
         else
         std::fprintf(f, "  bunch %s: %s, Q = %.4g pC, gamma = %g, sigma = %.3g x %.3g um, %s %.3g um, centre zeta = %.4g um, "
-                     "offset %.3g, %.3g um, %ld macroparticles (%s noise)\n", b.name.c_str(), b.q > 0 ? "positrons" : "electrons",
+                     "offset %.3g, %.3g um, %ld macroparticles (%s noise)\n", b.name.c_str(), sp_text(b).c_str(),
                      b.charge * 1e12, b.gamma, b.sigx * um, b.sigy * um, b.length > 0 ? "flat-top length" : "sigma_z",
                      (b.length > 0 ? b.length : b.sigz) * um, b.zeta_center * um, b.x0 * um, b.y0 * um, b.nmacro, b.noise.c_str());
     std::fprintf(f, "  push: RK4 in z, sub-step <= %.3g rad of laser phase\n", push_phase);

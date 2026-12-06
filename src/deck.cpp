@@ -166,6 +166,8 @@ double parse_with_unit(const std::string& text, Kind kind, const std::string& wh
         {"rad", {Kind::Angle, 1.0}}, {"mrad", {Kind::Angle, 1e-3}}, {"deg", {Kind::Angle, M_PI / 180}},
         {"u", {Kind::Mass, 1.66053906660e-27}}, {"m_p", {Kind::Mass, 1.67262192369e-27}},
         {"m_e", {Kind::Mass, 9.1093837015e-31}}, {"kg", {Kind::Mass, 1.0}},
+        {"MeV/c^2", {Kind::Mass, 1.78266192162790e-30}}, {"GeV/c^2", {Kind::Mass, 1.78266192162790e-27}},
+        {"us", {Kind::Time, 1e-6}}, {"s", {Kind::Time, 1.0}},
         {"eV", {Kind::Energy, 1.0}}, {"keV", {Kind::Energy, 1e3}}, {"MeV", {Kind::Energy, 1e6}},
         {"GeV", {Kind::Energy, 1e9}}, {"T", {Kind::Field, 1.0}}, {"mT", {Kind::Field, 1e-3}},
         {"T/m", {Kind::Gradient, 1.0}}};                                              // energies in eV

@@ -7,7 +7,7 @@
 #include "sim_internal.hpp"
 
 namespace {
-const char MAGIC[8] = {'G', '3', 'D', 'C', 'K', 'P', 'T', '1'};
+const char MAGIC[8] = {'G', '3', 'D', 'C', 'K', 'P', 'T', '2'};
 struct Header {
     char magic[8];
     int ranks, rank, N, a, b, ns, nk, nx, ny, plasma;
