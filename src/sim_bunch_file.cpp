@@ -97,7 +97,7 @@ void Simulation::load_bunch_file(const Config::Bunch& B, int kb, std::vector<Par
     auto add = [&](const Config::Bunch::FileParticle& f, double w) {
         Particle p{};
         if (B.lifetime > 0) p.life = decay_time(B.lifetime, B.seed, index);
-        ++index;
+        p.id = index++;
         p.x = f.x + 0.5 * cfg.Lx; p.y = f.y + yoff; p.zeta = f.zeta;
         p.px = f.ux; p.py = f.uy; p.pz = f.uz; p.w = w * cw; p.alive = 1;
         p.q = B.q; p.qm = B.q / B.mass; p.sp = -kb; p.z = 0;

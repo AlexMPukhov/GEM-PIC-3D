@@ -7,6 +7,7 @@ void Config::parse_bunches(const Deck& d) {
     auto L = [&](const std::string& b, const std::string& k) { return d.num(b, k, Kind::Length) / Lu; };
     auto Ld = [&](const std::string& b, const std::string& k, double def) { return d.has(b, k) ? L(b, k) : def; };
     bunches.clear();
+    std::vector<std::string> blocks;                   // the deck block of every bunch
     for (int k = 1; d.has_block(k == 1 ? "bunch" : "bunch" + std::to_string(k)); ++k) {
         const std::string b = k == 1 ? "bunch" : "bunch" + std::to_string(k);
         Bunch u;
@@ -15,7 +16,7 @@ void Config::parse_bunches(const Deck& d) {
             parse_bunch_file(d, b, u);
             u.seed = (unsigned long)d.integer(b, "seed", k);
             for (const auto& o : bunches) if (o.name == u.name) throw std::runtime_error(b + ".name: '" + u.name + "' given twice");
-            bunches.push_back(u);
+            bunches.push_back(u); blocks.push_back(b);
             continue;
         }
         // the particle: a built-in one or a block species; decay of an unstable particle unless bunch.decay = false
@@ -77,6 +78,28 @@ void Config::parse_bunches(const Deck& d) {
             if (!(u.gamma > 1)) throw std::runtime_error(b + ".gamma_function: the mean gamma must be > 1");
         }
         for (const auto& o : bunches) if (o.name == u.name) throw std::runtime_error(b + ".name: '" + u.name + "' given twice");
+        bunches.push_back(u); blocks.push_back(b);
+    }
+    // decay with products (bunch.decay_products, default on): a bunch of the daughter species for every bunch of
+    // a decaying species with a daughter, after the bunches of the deck; nothing is loaded into it
+    const size_t nuser = bunches.size();
+    for (size_t k = 0; k < nuser; ++k) {
+        const std::string b = blocks[k];
+        const SpeciesDef* sd = find_species(bunches[k].species);
+        const bool can = sd && !sd->daughter.empty() && bunches[k].lifetime > 0;
+        if (d.has(b, "decay_products") && !can && d.flag(b, "decay_products", false))
+            throw std::runtime_error(b + ".decay_products: the particle " + bunches[k].species + " has no decay with products (or decay = false)");
+        if (!can || !d.flag(b, "decay_products", true)) continue;
+        const SpeciesDef* t = find_species(sd->daughter);
+        Bunch u;
+        u.name = bunches[k].name + "_" + t->name; u.species = t->name; u.q = t->q; u.mass = t->mass;
+        u.lifetime = t->decay ? t->lifetime / Tu : 0;
+        // mean gamma of the daughters: gamma of the parent times E* / (m c^2)
+        u.gamma = bunches[k].gamma * (sd->mass * sd->mass + t->mass * t->mass) / (2 * sd->mass * t->mass);
+        u.zeta_center = bunches[k].zeta_center; u.seed = bunches[k].seed; u.product = true;
+        for (const auto& o : bunches) if (o.name == u.name) throw std::runtime_error(b + ": the name '" + u.name + "' of its decay products is taken");
+        if (bunches.size() >= 16) throw std::runtime_error(b + ".decay_products: at most 16 bunches (with the product bunches)");
+        bunches[k].daughter = int(bunches.size());
         bunches.push_back(u);
     }
     if (bunches.empty()) { nmacro = 0; charge = 0; gamma = 1; zeta_center = 0.75 * Lwin; return; }
@@ -107,6 +130,7 @@ void Simulation::load_bunch() {
     const std::vector<Config::Bunch> list = cfg.bunch_list();
     for (size_t kb = 0; kb < list.size(); ++kb) {
     const Config::Bunch& B = list[kb];
+    if (B.product) continue;                           // filled by the decays of its parent bunch
     if (B.from_file) { load_bunch_file(B, int(kb), mine, hlo, hhi, ylo, yhi, yoff); continue; }
     std::mt19937_64 rng(B.seed);
     std::normal_distribution<double> G(0, 1);
@@ -210,7 +234,8 @@ void Simulation::load_bunch() {
             p.x = x - vx * zz / vz + 0.5 * cfg.Lx; p.y = y - vy * zz / vz + yoff;
             p.zeta = B.zeta_center + zz / vz;
             p.px = px; p.py = py; p.pz = pz; p.w = W; p.alive = 1;
-p.q = B.q; p.qm = B.q / B.mass; p.sp = -int(kb); p.z = 0;
+            p.q = B.q; p.qm = B.q / B.mass; p.sp = -int(kb); p.z = 0;
+            p.id = (unsigned long long)(ib * M + j);       // index in the bunch: key of the decay
             // unstable: the proper time of the decay, exponential with the lifetime (key: seed, index in the bunch)
             if (B.lifetime > 0) p.life = decay_time(B.lifetime, B.seed, (unsigned long long)(ib * M + j));
             int hc; double f;
@@ -234,6 +259,7 @@ void Simulation::comoving_fields_per_bunch() {
     const size_t n = size_t(ns) * nk;
     Buf<cpx> sx(n), sy(n);
     for (int k = 0; k < cfg.nbunch(); ++k) {
+        if (istep == 0 && s == 0 && k < int(cfg.bunches.size()) && cfg.bunches[k].product) continue;   // empty at the start
         std::vector<Particle> one;
         for (const auto& p : all) if (p.sp == -k) one.push_back(p);
         set_particles(one);

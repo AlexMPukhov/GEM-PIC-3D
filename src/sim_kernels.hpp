@@ -14,6 +14,11 @@ struct PushCtx {
     double hmin;                    // shortest half-cell: a sub-step moves a particle by at most hmin/2 in zeta
     double Y0;                      // y of the box origin (lab y = y + Y0)
     External ext;                   // undulators and magnets
+    // decay with products, per bunch index: the bunch `to` of the daughter (0: none, the particle is removed), the
+    // daughter's rest-frame momentum pstar and mass md (m_e), its proper lifetime (0: stable), the parent's seed
+    struct Decay { int to; double pstar, md, life; unsigned long long seed; };
+    enum { MAXDEC = 16 };
+    Decay dec[MAXDEC]; int ndec = 0;
 };
 struct State { double x, y, zeta, px, py, pz; };
 
@@ -135,17 +140,44 @@ HD inline void push_one(const PushCtx& c, Particle& p, double z0) {
             return;
         }
         const double w = ds / 6;
+        int conv = 0;                                    // > 0: decays in this sub-step into bunch conv
+        double late = 0;                                 // part of the sub-step after the decay
         if (p.life > 0) {
             // unstable particle: its proper time advances by dtau = dt / gamma = dz / u_z (the same RK4 weights);
-            // it decays (is removed, no daughters) when the proper time drawn at the start is used up
-            p.life -= w * (1 / Y.pz + 2 / (Y.pz + 0.5 * ds * k1.pz) + 2 / (Y.pz + 0.5 * ds * k2.pz) + 1 / (Y.pz + ds * k3.pz));
-            if (!(p.life > 0)) { p.life = 0; p.alive = 0; return; }
+            // it decays when the proper time drawn at the start is used up: removed, or (decay with products)
+            // converted into its daughter at the end of this sub-step
+            const double dtau = w * (1 / Y.pz + 2 / (Y.pz + 0.5 * ds * k1.pz) + 2 / (Y.pz + 0.5 * ds * k2.pz) + 1 / (Y.pz + ds * k3.pz));
+            p.life -= dtau;
+            if (!(p.life > 0)) {
+                late = dtau > 0 ? -p.life / dtau * ds : 0;
+                p.life = 0;
+                conv = is_bunch(p.sp) && -p.sp < c.ndec ? c.dec[-p.sp].to : 0;
+                if (!conv) { p.alive = 0; return; }
+            }
         }
         Y.x += w * (k1.x + 2 * k2.x + 2 * k3.x + k4.x); Y.y += w * (k1.y + 2 * k2.y + 2 * k3.y + k4.y);
         Y.zeta += w * (k1.zeta + 2 * k2.zeta + 2 * k3.zeta + k4.zeta);
         Y.px += w * (k1.px + 2 * k2.px + 2 * k3.px + k4.px); Y.py += w * (k1.py + 2 * k2.py + 2 * k3.py + k4.py);
         Y.pz += w * (k1.pz + 2 * k2.pz + 2 * k3.pz + k4.pz);
         z += ds;
+        if (conv) {
+            // one macroparticle of the parent becomes one of the daughter: same position, weight and charge; the
+            // momentum from the two-body decay (isotropic in the parent's rest frame, key: seed and particle id)
+            const PushCtx::Decay& D = c.dec[-p.sp];
+            // The decay was `late` before the end of the sub-step: over that part the daughter flew instead of the
+            // parent (free flight; the difference of the field kicks over it is neglected) and its clock ran.
+            const double ax = Y.px / Y.pz, ay = Y.py / Y.pz, az = (1 + Y.px * Y.px + Y.py * Y.py) / (Y.pz * (::sqrt(1 + Y.px * Y.px + Y.py * Y.py + Y.pz * Y.pz) + Y.pz));
+            decay_two_body(D.pstar, D.seed, p.id, Y.px, Y.py, Y.pz);
+            p.qm = p.q / D.md; p.sp = -conv;
+            if (!(Y.pz > 0)) { p.alive = 0; return; }       // daughter flying backwards: outside the push in z
+            const double bz = (1 + Y.px * Y.px + Y.py * Y.py) / (Y.pz * (::sqrt(1 + Y.px * Y.px + Y.py * Y.py + Y.pz * Y.pz) + Y.pz));
+            Y.x += late * (Y.px / Y.pz - ax); Y.y += late * (Y.py / Y.pz - ay); Y.zeta -= late * (bz - az);
+            p.life = 0;
+            if (D.life > 0) {
+                p.life = -D.life * ::log(decay_uniform(D.seed ^ DECAY_KEY_LIFE, p.id)) - late / Y.pz;
+                if (!(p.life > 0)) { p.life = 0; p.alive = 0; return; }
+            }
+        }
     }
     p.x = Y.x; p.y = Y.y; p.zeta = Y.zeta; p.px = Y.px; p.py = Y.py; p.pz = Y.pz; p.z = c.s1;   // continuous coordinates
     // lost: out of the window in zeta, or within one cell of a wall in y

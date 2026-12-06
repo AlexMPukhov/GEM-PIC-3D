@@ -185,3 +185,112 @@ void test_species_decay() {
         } else check(f10 == 1, "decay = false: all particles survive", f10, 1, 0);
     }
 }
+
+// 36. Decay with products: pi+ -> mu+ nu, one pion macroparticle becomes one muon macroparticle.
+//     Monoenergetic collinear pions (gamma = 3, c tau = 500, no fields), 200 000 macroparticles, steps of 1/5 of
+//     the decay length (the decay point inside a sub-step is reconstructed). References: two-body kinematics.
+//     In the pion rest frame the muon has p* = (M^2 - m^2) / (2 M) = 29.792 MeV/c, isotropic, so in the lab
+//     (a) the muon energy is uniform between gamma (E* - beta p*) and gamma (E* + beta p*),
+//     (b) the angle to the pion direction is at most asin(p* / (m_mu u_pi)) (for u_pi > p* / m_mu),
+//     (c) the transverse momentum is that of the rest frame: <p_x^2> = p*^2 / 3,
+//     (d) the number of muons on the plane z is N_0 (1 - exp(-z / (u c tau))); pions + muons = N_0, the charge
+//         sum(w q) does not change; with unstable muons (c tau_mu = 800) the number is the integral over the
+//         decay point and the muon direction of exp(-(z - z') / (c tau_mu u_z)).
+//     (e) deck: a pion bunch gets its product bunch <name>_muon+; decay_products = false: none.
+void test_species_products() {
+    const double M = PION_MEV / MEC2_MEV, m = MUON_MEV / MEC2_MEV;
+    const double ps = (M * M - m * m) / (2 * M * m), es = (M * M + m * m) / (2 * M * m);   // p*, E* in m_mu c, m_mu c^2
+    close("pi -> mu nu: muon momentum in the pion rest frame [MeV/c]", ps * MUON_MEV, 29.792, 2e-5);
+    const double g = 3, u = std::sqrt(g * g - 1), ctau = 500, Ld = u * ctau, ctmu = 800;
+    for (int var = 0; var < 2; ++var) {                // 0: stable muons, 1: muons with c tau = 800
+        Config c = base(4, 4, 8, 4000, 4000, 400);
+        c.move_x = c.move_y = false; c.dz = Ld / 5; c.dz_push = Ld / 5; c.z_end = 2 * Ld; c.self_fields = false;
+        Config::Bunch b, d;
+        b.q = 1; b.mass = M; b.lifetime = ctau; b.gamma = g; b.daughter = 1;
+        b.charge = 1e-15; b.nmacro = 200000; b.sigx = b.sigy = 1; b.sigz = 3; b.zeta_center = 380; b.seed = 7;
+        d.name = "muons"; d.q = 1; d.mass = m; d.lifetime = var ? ctmu : 0; d.gamma = g * es; d.product = true; d.seed = 7;
+        c.bunches = {b, d};
+        Simulation sim(c, comm);
+        sim.init();
+        double worst = 0, q0 = 0, dq = 0, nsum_bad = 0, n0 = 0, w0 = 0;
+        std::vector<Particle> last;
+        for (int k = 0; k <= 10; ++k) {
+            double v[3] = {0, 0, 0};                   // pions, muons, sum(w q)
+            const std::vector<Particle> P = sim.host_particles();
+            for (const auto& p : P) if (p.alive == 1) { v[p.sp == 0 ? 0 : 1] += 1; v[2] += p.w * p.q; if (!w0) w0 = p.w; }
+            comm.allreduce_sum(v, 3);
+            if (k == 0) { n0 = v[0]; q0 = v[2]; }
+            // reference number of muons on this plane
+            double th = 1 - std::exp(-sim.s / Ld);
+            if (var) {
+                th = 0;
+                const int nz = 400, nc = 200;
+                for (int i = 0; i < nz; ++i) {
+                    const double zp = (i + 0.5) * sim.s / nz;
+                    double a = 0;
+                    for (int j = 0; j < nc; ++j) a += std::exp(-(sim.s - zp) / (ctmu * (g * ps * (-1 + (j + 0.5) * 2.0 / nc) + u * es)));
+                    th += std::exp(-zp / Ld) / Ld * a / nc * sim.s / nz;
+                }
+            }
+            if (k > 0) worst = std::max(worst, std::fabs(v[1] / n0 - th) / std::sqrt(th * (1 - th) / n0));
+            if (!var) { nsum_bad += std::fabs(v[0] + v[1] - n0); dq = std::max(dq, std::fabs(v[2] / q0 - 1)); }
+            if (k == 10) last = P;
+            if (k < 10) sim.step();
+        }
+        if (var) {
+            check(worst < 4, "pi -> mu -> (decay): number of muons on 10 planes against the integral [sigma]", worst, 0, 4);
+            continue;
+        }
+        check(n0 == 200000, "pi -> mu: all pions loaded", n0, 200000, 0);
+        check(worst < 4, "pi -> mu: number of muons = N0 (1 - exp(-z/(u c tau))), worst of 10 planes [sigma]", worst, 0, 4);
+        check(nsum_bad == 0, "pi -> mu: pions + muons = N0 on every plane (no breeding, no loss)", nsum_bad, 0, 0);
+        check(dq < 1e-12, "pi -> mu: charge sum(w q) unchanged", dq, 0, 1e-12);
+        // the muons at the end (serial test: one rank holds them all)
+        const double glo = g * es - u * ps, ghi = g * es + u * ps, thmax = std::asin(ps / u);
+        std::vector<double> G;
+        double gmin = 1e300, gmax = 0, amax = 0, px2 = 0, py2 = 0, bad = 0;
+        for (const auto& p : last) {
+            if (p.alive != 1 || p.sp == 0) continue;
+            const double gg = std::sqrt(1 + p.px * p.px + p.py * p.py + p.pz * p.pz);
+            G.push_back(gg); gmin = std::min(gmin, gg); gmax = std::max(gmax, gg);
+            amax = std::max(amax, std::atan2(std::hypot(p.px, p.py), p.pz));
+            px2 += p.px * p.px; py2 += p.py * p.py;
+            if (p.sp != -1 || std::fabs(p.qm * m - 1) > 1e-14 || p.w != w0 || p.q != 1) bad += 1;
+        }
+        const double n = double(G.size());
+        std::sort(G.begin(), G.end());
+        double ks = 0, gm = 0;
+        for (size_t i = 0; i < G.size(); ++i) {
+            const double F = (G[i] - glo) / (ghi - glo);
+            ks = std::max(ks, std::max(std::fabs(F - i / n), std::fabs((i + 1) / n - F)));
+            gm += G[i] / n;
+        }
+        check(bad == 0, "pi -> mu: every muon has the pion's weight and charge, q/m of the muon", bad, 0, 0);
+        check(gmin >= glo * (1 - 1e-12) && gmin < glo + 1e-3 * (ghi - glo), "pi -> mu: lowest muon gamma = gamma (E* - beta p*) / m_mu", gmin, glo, 1e-3);
+        check(gmax <= ghi * (1 + 1e-12) && gmax > ghi - 1e-3 * (ghi - glo), "pi -> mu: highest muon gamma = gamma (E* + beta p*) / m_mu", gmax, ghi, 1e-3);
+        check(ks * std::sqrt(n) < 1.95, "pi -> mu: flat energy spectrum, Kolmogorov-Smirnov D sqrt(n) (0.1 % level: 1.95)", ks * std::sqrt(n), 0, 1.95);
+        check(std::fabs(gm - g * es) < 4 * (ghi - glo) / std::sqrt(12 * n), "pi -> mu: mean muon gamma = gamma E* / m_mu (4 sigma)", gm, g * es, 4 * (ghi - glo) / std::sqrt(12 * n));
+        check(amax <= thmax * (1 + 1e-12) && amax > thmax * (1 - 1e-3), "pi -> mu: largest angle = asin(p* / (m_mu u_pi)) [rad]", amax, thmax, 1e-3);
+        close("pi -> mu: rms p_x = p* / sqrt(3) [m_mu c]", std::sqrt(px2 / n), ps / std::sqrt(3.0), 0.01);
+        close("pi -> mu: rms p_y = p* / sqrt(3) [m_mu c]", std::sqrt(py2 / n), ps / std::sqrt(3.0), 0.01);
+    }
+    {
+        Config c = base(16, 16, 33, 100, 100, 64);
+        Deck d;
+        d.set_code_units(c.Lu, c.Tu, c.nc);
+        d.read_constants();
+        int line = 1;
+        auto set = [&](const char* b, const char* key, const char* v) { d.set(b, key, v, line++); };
+        for (const char* b : {"bunch", "bunch2"}) {
+            set(b, "species", b[5] ? "pion-" : "pion+"); set(b, "charge", "1 pC"); set(b, "gamma", "5");
+            set(b, "sigma_x", "5 um"); set(b, "sigma_z", "5 um");
+        }
+        set("bunch2", "decay_products", "false");
+        c.parse_species(d);
+        c.parse_bunches(d);
+        const bool ok = c.bunches.size() == 3 && c.bunches[0].daughter == 2 && c.bunches[1].daughter == -1 && c.bunches[2].product &&
+                        c.bunches[2].name == "bunch_muon+" && c.bunches[2].q == 1;
+        check(ok, "deck: pion+ bunch gets the product bunch bunch_muon+; decay_products = false: none", double(c.bunches.size()), 3, 0);
+        close("deck: product bunch, muon lifetime [s]", c.bunches.size() == 3 ? c.bunches[2].lifetime * c.Tu : 0, 2.1969811e-6, 1e-12);
+    }
+}

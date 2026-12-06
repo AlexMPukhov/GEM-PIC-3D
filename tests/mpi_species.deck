@@ -1,6 +1,7 @@
 # MPI check for bunches of other particles: positive pions (PDG mass and lifetime: few decay here), a species
-# block with a short lifetime (most of its particles decay during the run) and electrons, in a plasma; the
-# bunches cross the block edges. The decay must not depend on the number of ranks.
+# block with a short lifetime (most of its particles decay during the run, each into one particle of the species
+# `light`, which decays in its turn and is removed) and electrons, in a plasma; the bunches cross the block
+# edges. The decay must not depend on the number of ranks.
 grid {
   lambda0 = 10 um
   nx = 32
@@ -21,6 +22,13 @@ species {
   mass = 20 m_e
   charge = 3
   lifetime = 2 ps
+  daughter = light
+}
+species2 {
+  name = light
+  mass = 12 m_e
+  charge = 3
+  lifetime = 3 ps
 }
 bunch {
   species = pion+

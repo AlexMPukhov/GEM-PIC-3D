@@ -7,7 +7,7 @@ static std::vector<SpeciesDef> builtin_species() {
     return {{"electron", 1, -1, 0, true},      {"positron", 1, 1, 0, true},
             {"proton", mp, 1, 0, true},        {"antiproton", mp, -1, 0, true},
             {"muon-", mu, -1, MUON_LIFETIME, true}, {"muon+", mu, 1, MUON_LIFETIME, true},
-            {"pion-", pi, -1, PION_LIFETIME, true}, {"pion+", pi, 1, PION_LIFETIME, true}};
+            {"pion-", pi, -1, PION_LIFETIME, true, "muon-"}, {"pion+", pi, 1, PION_LIFETIME, true, "muon+"}};
 }
 static std::string species_alias(const std::string& n) {
     if (n == "mu-") return "muon-";
@@ -31,7 +31,17 @@ void Config::parse_species(const Deck& d) {
         s.lifetime = d.num(b, "lifetime", Kind::Time, 0.0);
         if (s.lifetime < 0) throw std::runtime_error(b + ".lifetime must be >= 0 (0: stable)");
         s.decay = d.flag(b, "decay", true);
+        s.daughter = d.str(b, "daughter", "");
         species_defs.push_back(s);
+    }
+    // daughter: a known lighter species of the same charge (two-body decay with a massless neutral particle)
+    for (auto& s : species_defs) {
+        if (s.daughter.empty()) continue;
+        const SpeciesDef* t = find_species(s.daughter);
+        if (!t) throw std::runtime_error("species " + s.name + ": daughter '" + s.daughter + "' is not a known particle");
+        if (!(t->mass < s.mass) || t->q != s.q) throw std::runtime_error("species " + s.name + ": the daughter " + t->name + " must be lighter and have the same charge");
+        if (!(s.lifetime > 0)) throw std::runtime_error("species " + s.name + ": daughter needs a lifetime");
+        s.daughter = t->name;
     }
 }
 const SpeciesDef* Config::find_species(const std::string& name) const {

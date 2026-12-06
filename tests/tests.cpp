@@ -44,6 +44,7 @@ int main(int argc, char** argv) {
     test_species_orbits();
     test_species_bunch();
     test_species_decay();
+    test_species_products();
     std::printf("%s: %d failure(s)\n", failures ? "FAILED" : "ALL PASSED", failures);
     comm.finalize();
     return failures ? 1 : 0;

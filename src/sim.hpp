@@ -65,6 +65,9 @@ struct Config {
         double mass = 1;                                // mass of a particle in m_e (momenta are p / (m c))
         double lifetime = 0;                            // proper lifetime in code time units (0: stable or decay off)
         std::string species = "electron";               // bunch.species: a built-in particle or a block species
+        // decay with products (pion -> muon): a decayed particle becomes one of bunch `daughter` (same weight
+        // and charge); that bunch is made by the code (product = true: nothing is loaded into it)
+        int daughter = -1; bool product = false;
         double charge = 0, gamma = 1, sigx = 0, sigy = 0, sigz = 0, length = 0;   // length > 0: flat-top in z
         double emitx = 0, emity = 0, espread = 0, zeta_center = 0, x0 = 0, y0 = 0;
         long nmacro = 0;
@@ -151,6 +154,7 @@ struct Config {
         return v;
     }
     int nbunch() const { return bunches.empty() ? 1 : int(bunches.size()); }
+    int nloaded() const { int n = 0; for (const auto& b : bunches) n += !b.product; return bunches.empty() ? 1 : n; }   // without the product bunches
     int beam_index(int sp) const { return is_bunch(sp) ? -sp : sp >= SP_INJECTED ? nbunch() + 1 + sp - SP_INJECTED : nbunch(); }
     int beam_bit(int index) const { return index < nbunch() ? 1 : index == nbunch() ? 2 : 4; }
     double plasma_density(double x, double y, double z) const;   // x, y relative to the axis (lab)

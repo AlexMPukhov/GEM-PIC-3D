@@ -247,6 +247,7 @@ Config Config::from_deck(const Deck& d) {
     // slow (heavy) bunches: the push in z needs v_z > 0.3 c; with plasma a beam particle slower than vz_min leaves
     // the beam list and streams with the plasma
     for (const auto& b : c.bunches) {
+        if (b.product) continue;
         const double beta = std::sqrt(1 - 1 / (b.gamma * b.gamma));
         char t[300];
         if (beta < 0.35) {
@@ -389,7 +390,10 @@ void Config::summary(FILE* f, int ranks) const {
         return std::string(t);
     };
     for (const auto& b : bunch_list())
-        if (b.from_file)
+        if (b.product)
+            std::fprintf(f, "  bunch %s: %s, the decay products (one macroparticle of the parent becomes one of these)
+", b.name.c_str(), sp_text(b).c_str());
+        else if (b.from_file)
             std::fprintf(f, "  bunch %s: %s from %s\n    Q = %.6g pC, gamma = %.8g (%.6g MeV), dE/E = %.4g, sigma = %.5g x %.5g um, "
                          "eps_n = %.5g x %.5g um, sigma_z = %.5g um, centre zeta = %.6g um, %ld macroparticles\n", b.name.c_str(),
                          sp_text(b).c_str(), b.file_info.c_str(), b.charge * 1e12, b.gamma, (b.gamma - 1) * MEC2_MEV * b.mass,
