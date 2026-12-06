@@ -163,15 +163,22 @@ Branch `rz-benchmarks` (2026-11-15):
   index (independent of ranks, steps, restarts), reduced by dz/u_z in push_one; when it is used up the particle
   is removed, or converted. Decay products (Alexander, 2026-12-06: "add the correct pions decay with products.
   take care the simulation stays numerically efficient and we don't breed too many macroparticles"; accepted,
-  working choice): pi+- -> mu+- nu, key `bunch.decay_products` (default on for pions), species key `daughter`.
+  working choice): pi+- -> mu+- nu, key `bunch.decay_products` (default on for pions and muons; the default is
+  Claude's proposal, not yet confirmed by Alexander), species key `daughter`. Then (Alexander, 2026-12-06: "yes,
+  add the muon product too") mu -> e nu nu with the Michel spectrum (species key `decay_mode = michel`,
+  michel_pstar in species.hpp), same one-to-one rule; products with v_z < 0.3 c (plasma: vz_min) are removed at
+  the decay and counted (Simulation::drop_, decay.txt, checkpoint G3DCKPT3). Product bunches `<name>_mu`,
+  `<name>_e`, `<name>_mu_e` as in GEM-PIC-RZ; `product_lifetime`. Family key convention (Alexander, 2026-12-06):
+  in the bunch `particle.mass` and `particle.charge` instead of `species`, `charge` = total bunch charge,
+  `lifetime`, `decay`, `decay_products`; the block `species` (name, mass, charge, daughter) is an extension here.
   One pion macroparticle BECOMES one muon macroparticle (same weight, charge, position; momentum of the two-body
   decay, isotropic in the rest frame, key = bunch seed and Particle::id = index in the bunch; decay_two_body in
-  species.hpp); the list never grows. The muons live in a product bunch `<name>_muon+` appended by
+  species.hpp); the list never grows. The muons live in a product bunch `<name>_mu` appended by
   Config::parse_bunches (Bunch::product, Bunch::daughter; PushCtx::dec per bunch index, at most 16 bunches); the
-  decay point inside the sub-step is reconstructed (`late`). Muons decay later and are removed. Check 36. Momenta are p/(m c) of the species, `energy` is kinetic. Limits: the push needs v_z > 0.3 c
+  decay point inside the sub-step is reconstructed (`late`). Checks 36 (pi -> mu), 37 (mu -> e, chain). Momenta are p/(m c) of the species, `energy` is kinetic. Limits: the push needs v_z > 0.3 c
   (deck error below beta 0.35); with plasma, beam particles below numerics.vz_min leave the beam list. Plasma
   species are still electrons and positive ions only. Checks 33-35 (tests/test_species.cpp, `build/lessons
-  species`), tests/mpi_species.deck in tests/mpi.sh. Checkpoint format G3DCKPT2. Not done: nvcc compile and GPU run.
+  species`), tests/mpi_species.deck in tests/mpi.sh. Checkpoint format G3DCKPT3. Not done: nvcc compile and GPU run.
 - atto: clone and builds in /storage2/pukhov/g3d-mature (login node: compile; nodes: `sbatch -p atto`, binaries
   linked with -static-libstdc++; HDF5 in /storage2/pukhov/gpu/opt/hdf5; python 3.14 with PYTHONPATH
   /storage2/pukhov/g3d/pylib). GEM-PIC-RZ binary for the atto nodes: /storage2/pukhov/gempic-combo/build_ivb.

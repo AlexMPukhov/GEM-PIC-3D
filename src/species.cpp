@@ -4,10 +4,10 @@
 
 static std::vector<SpeciesDef> builtin_species() {
     const double mu = MUON_MEV / MEC2_MEV, pi = PION_MEV / MEC2_MEV, mp = 1836.15267343;
-    return {{"electron", 1, -1, 0, true},      {"positron", 1, 1, 0, true},
-            {"proton", mp, 1, 0, true},        {"antiproton", mp, -1, 0, true},
+    return {{"electron", 1, -1, 0, true, "", false},      {"positron", 1, 1, 0, true, "", false},
+            {"proton", mp, 1, 0, true, "", false},        {"antiproton", mp, -1, 0, true, "", false},
             {"muon-", mu, -1, MUON_LIFETIME, true, "electron", true}, {"muon+", mu, 1, MUON_LIFETIME, true, "positron", true},
-            {"pion-", pi, -1, PION_LIFETIME, true, "muon-"}, {"pion+", pi, 1, PION_LIFETIME, true, "muon+"}};
+            {"pion-", pi, -1, PION_LIFETIME, true, "muon-", false}, {"pion+", pi, 1, PION_LIFETIME, true, "muon+", false}};
 }
 static std::string species_alias(const std::string& n) {
     if (n == "mu-") return "muon-";

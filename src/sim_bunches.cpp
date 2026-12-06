@@ -20,15 +20,29 @@ void Config::parse_bunches(const Deck& d) {
             continue;
         }
         // the particle: a built-in one or a block species; decay of an unstable particle unless bunch.decay = false
+        // (convention of the VLPL family, A. Pukhov 2026-12-06): species = <name>, or particle.mass and
+        // particle.charge (of one particle, in e) instead; `charge` is the total charge of the bunch
         const std::string sp = d.str(b, "species", "electron");
+        SpeciesDef own;
         const SpeciesDef* sd = find_species(sp);
+        if (d.has(b, "particle.mass") || d.has(b, "particle.charge")) {
+            if (d.has(b, "species")) throw std::runtime_error(b + ": give species, or particle.mass and particle.charge, not both");
+            own.name = "particle";
+            own.mass = d.has(b, "particle.mass") ? d.num(b, "particle.mass", Kind::Mass) / me_SI : 1.0;
+            own.q = d.num(b, "particle.charge", Kind::None, 1.0);
+            if (!(own.mass > 0)) throw std::runtime_error(b + ".particle.mass must be positive");
+            if (own.q == 0 || !std::isfinite(own.q)) throw std::runtime_error(b + ".particle.charge (of one particle, in e) must not be zero");
+            sd = match_species(own.mass, own.q);       // a known particle (within 1e-3): its name, lifetime, decay
+            if (!sd) sd = &own;
+        }
         if (!sd) {
             std::string l;
             for (const auto& s : species_defs) l += (l.empty() ? "" : ", ") + s.name;
             throw std::runtime_error(b + ".species: unknown particle '" + sp + "' (known: " + l + "; others: a block species with name, mass, charge)");
         }
         u.species = sd->name; u.q = sd->q; u.mass = sd->mass;
-        u.lifetime = d.flag(b, "decay", sd->decay) ? sd->lifetime / Tu : 0;
+        u.lifetime = d.flag(b, "decay", sd->decay) ? (d.has(b, "lifetime") ? d.num(b, "lifetime", Kind::Time) : sd->lifetime) / Tu : 0;
+        if (u.lifetime < 0) throw std::runtime_error(b + ".lifetime must be >= 0");
         u.charge = std::fabs(d.num(b, "charge", Kind::Charge));
         const int ng = d.has(b, "energy") + d.has(b, "gamma") + d.has(b, "gamma_function");
         if (ng != 1) throw std::runtime_error(b + ": give one of energy, gamma, gamma_function");
@@ -92,8 +106,12 @@ void Config::parse_bunches(const Deck& d) {
         if (!can || !d.flag(b, "decay_products", true)) continue;
         const SpeciesDef* t = find_species(sd->daughter);
         Bunch u;
-        u.name = bunches[k].name + "_" + t->name; u.species = t->name; u.q = t->q; u.mass = t->mass;
+        // names as in GEM-PIC-RZ: <name>_mu, <name>_e, <name>_mu_e; other daughters by their species name
+        const std::string suf = t->name.compare(0, 4, "muon") == 0 ? "mu" : t->name == "electron" || t->name == "positron" ? "e" : t->name;
+        u.name = bunches[k].name + "_" + suf; u.species = t->name; u.q = t->q; u.mass = t->mass;
         u.lifetime = t->decay ? t->lifetime / Tu : 0;
+        // product_lifetime: the lifetime of the daughters of this bunch (the muons of a pion bunch; tests)
+        if (!bunches[k].product && d.has(b, "product_lifetime")) u.lifetime = d.num(b, "product_lifetime", Kind::Time) / Tu;
         // mean gamma of the daughters: gamma of the parent times E* / (m c^2)
         u.gamma = bunches[k].gamma * (sd->mass * sd->mass + t->mass * t->mass) / (2 * sd->mass * t->mass);
         if (sd->michel) u.gamma = bunches[k].gamma * 0.35 * sd->mass / t->mass;   // <E*> = 7/20 M c^2

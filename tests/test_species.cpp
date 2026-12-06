@@ -289,8 +289,8 @@ void test_species_products() {
         c.parse_species(d);
         c.parse_bunches(d);
         const bool ok = c.bunches.size() == 4 && c.bunches[0].daughter == 2 && c.bunches[1].daughter == -1 && c.bunches[2].product &&
-                        c.bunches[2].name == "bunch_muon+" && c.bunches[2].q == 1;
-        check(ok, "deck: pion+ bunch gets the product bunch bunch_muon+; decay_products = false: none", double(c.bunches.size()), 4, 0);
+                        c.bunches[2].name == "bunch_mu" && c.bunches[2].q == 1;
+        check(ok, "deck: pion+ bunch gets the product bunch bunch_mu; decay_products = false: none", double(c.bunches.size()), 4, 0);
         close("deck: product bunch, muon lifetime [s]", c.bunches.size() == 4 ? c.bunches[2].lifetime * c.Tu : 0, 2.1969811e-6, 1e-12);
     }
 }
@@ -466,12 +466,32 @@ void test_species_muon_decay() {
             set(b, "sigma_x", "5 um"); set(b, "sigma_z", "5 um");
         }
         set("bunch3", "decay_products", "false");
+        set("bunch2", "product_lifetime", "3 ns");
+        // the family convention: particle.mass and particle.charge instead of species
+        set("bunch4", "particle.mass", "3.727379 GeV/c^2"); set("bunch4", "particle.charge", "2"); set("bunch4", "charge", "1 pC");
+        set("bunch4", "gamma", "5"); set("bunch4", "sigma_x", "5 um"); set("bunch4", "sigma_z", "5 um"); set("bunch4", "lifetime", "1 ns");
+        set("bunch5", "particle.mass", "1 m_mu"); set("bunch5", "particle.charge", "-1"); set("bunch5", "charge", "1 pC");
+        set("bunch5", "gamma", "5"); set("bunch5", "sigma_x", "5 um"); set("bunch5", "sigma_z", "5 um"); set("bunch5", "decay", "off");
         c.parse_species(d);
         c.parse_bunches(d);
         const auto& B = c.bunches;
-        const bool ok = B.size() == 6 && B[0].daughter == 3 && B[0].michel && B[3].name == "bunch_electron" && B[3].q == -1 && B[3].mass == 1 &&
-                        B[1].daughter == 4 && B[4].name == "bunch2_muon+" && B[4].daughter == 5 && B[4].michel &&
-                        B[5].name == "bunch2_muon+_positron" && B[5].q == 1 && B[5].lifetime == 0 && B[2].daughter == -1;
-        check(ok, "deck: muon- -> bunch_electron; pion+ -> bunch2_muon+ -> bunch2_muon+_positron; off: none", double(B.size()), 6, 0);
+        close("deck: particle.mass = 3.727379 GeV/c^2 [m_e]", B[3].mass, 3727.379 / MEC2_MEV, 1e-9);
+        check(B[3].q == 2 && B[3].charge == 1e-12, "deck: particle.charge = 2 (one particle, in e); charge = 1 pC (the bunch)", B[3].q, 2, 0);
+        close("deck: lifetime = 1 ns with particle.mass [s]", B[3].lifetime * c.Tu, 1e-9, 1e-12);
+        close("deck: particle.mass = 1 m_mu is the muon [m_e]", B[4].mass, MUON_MEV / MEC2_MEV, 1e-8);
+        check(B[4].species == "muon-" && B[4].lifetime == 0, "deck: particle.mass = 1 m_mu, particle.charge = -1: muon-; decay = off", B[4].lifetime, 0, 0);
+        close("deck: product_lifetime = 3 ns for the muons of the pion bunch [s]", B.size() == 8 ? B[6].lifetime * c.Tu : 0, 3e-9, 1e-12);
+        {
+            Config c2 = base(16, 16, 33, 100, 100, 64);
+            Deck d2 = d;
+            d2.set("bunch4", "species", "proton", 999);
+            bool thrown = false;
+            try { c2.parse_species(d2); c2.parse_bunches(d2); } catch (const std::exception&) { thrown = true; }
+            check(thrown, "deck: species together with particle.mass is an error", thrown, 1, 0);
+        }
+        const bool ok = B.size() == 8 && B[0].daughter == 5 && B[0].michel && B[5].name == "bunch_e" && B[5].q == -1 && B[5].mass == 1 &&
+                        B[1].daughter == 6 && B[6].name == "bunch2_mu" && B[6].daughter == 7 && B[6].michel &&
+                        B[7].name == "bunch2_mu_e" && B[7].q == 1 && B[7].lifetime == 0 && B[2].daughter == -1 && B[3].daughter == -1 && B[4].daughter == -1;
+        check(ok, "deck: muon- -> bunch_e; pion+ -> bunch2_mu -> bunch2_mu_e; decay_products = false: none", double(B.size()), 8, 0);
     }
 }

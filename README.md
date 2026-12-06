@@ -268,7 +268,23 @@ A bunch consists of electrons by default. `bunch.species` names another particle
 | `muon-`, `muon+` (`mu-`, `mu+`) | 105.6583755 MeV/c² | ∓e | 2.1969811 µs |
 | `pion-`, `pion+` (`pi-`, `pi+`) | 139.57039 MeV/c² | ∓e | 26.033 ns |
 
-Any other particle is a block `species` (further ones `species2`, …):
+Any other particle is given in the bunch by `particle.mass` and `particle.charge` instead of `species` (the key
+names of the whole VLPL family, A. Pukhov 2026-12-06; `charge` stays the total charge of the bunch):
+
+```
+bunch {
+  particle.mass   = 3.727379 GeV/c^2   # m_e, m_mu, m_pi, m_p, u, MeV/c^2, GeV/c^2, kg
+  particle.charge = 2                  # of one particle, in e: any value but 0 (default 1)
+  lifetime = 0                         # proper lifetime, optional (0: stable)
+  charge   = 100 pC                    # of the whole bunch
+  ...
+}
+```
+
+A mass and charge that match a built-in particle within 10⁻³ give that particle (with its lifetime and decay).
+`species` together with `particle.mass` or `particle.charge` is an error. A particle that is used by several
+bunches, or that decays into another one, can also be a named block `species` (further ones `species2`, …; an
+extension of this code):
 
 ```
 species {
@@ -311,15 +327,15 @@ bunch2 {
   neutrino is not followed. In the lab the muon energy is uniform between γ_π(E* ∓ β_π p*), that is 0.573 … 1 of
   the pion energy for fast pions, and the angle to the pion is at most p*/(m_μ γ_π β_π) = 0.282/(γ_π β_π) rad. The
   decay point inside a push sub-step is reconstructed (the muon flies and ages from there). The muon then decays
-  with its own lifetime (next item). The muons of a pion bunch `name` are the beam species `name_muon+`
-  (`name_muon-`) in `bunches.txt`, the beam files and openPMD, with the muon mass.
+  with its own lifetime (next item). The muons of a pion bunch `name` are the beam species `name_mu` in
+  `bunches.txt`, the beam files and openPMD, with the muon mass.
 - **μ∓ → e∓ ν ν** (the same switch; accepted by A. Pukhov on 2026-12-06): a decayed muon macroparticle becomes one
   electron (positron) macroparticle of the same weight and position. In the muon rest frame the electron energy
   is E* = x m_μ c²/2 with the Michel spectrum dN/dx = 2x²(3 − 2x), 0 ≤ x ≤ 1 (largest energy 52.83 MeV, mean
   7/20 m_μ c² = 36.98 MeV; the electron mass is neglected in the spectrum), in an isotropic direction (unpolarized
   muons), boosted with the muon's velocity. The neutrinos are not followed. The electrons of a muon bunch `name`
-  are the beam species `name_electron` (`name_positron`); for a pion bunch the chain gives `name_muon+` and
-  `name_muon+_positron`. These electrons carry on average 35 % of the muon energy and spread over angles of about
+  are the beam species `name_e`; for a pion bunch the chain gives `name_mu` and `name_mu_e` (the names of
+  GEM-PIC-RZ). These electrons carry on average 35 % of the muon energy and spread over angles of about
   1/γ_μ, so most of them leave the wake or the window soon; they are followed while they stay.
 - **Products the push cannot follow:** the push uses z as the time and needs v_z > 0.3 c (with plasma: v_z above
   `numerics.vz_min`, 0.8 c). An electron emitted backwards in the frame of a slow muon moves slowly or backwards in
