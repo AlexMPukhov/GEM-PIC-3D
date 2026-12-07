@@ -24,9 +24,18 @@ expressions).
 | | `polarization` | s | s, p, circular |
 | | `tau_fwhm`, `cep` | —, 0 | intensity FWHM, carrier phase |
 | | `start_fwhm`, `stop_fwhm` | 3.5, = start | the bunch centre starts this many FWHM before the peak; stop this many after it (0: run to z_end) |
-| bunch (0 … N, `bunch`, `bunch2`, …) | `name`, `species` | `bunch`, `bunch2`, …; electron | label (beam files, openPMD species); `electron` or `positron` |
-| | `charge` | — | total charge (its magnitude; the sign comes from `species`) |
-| | `gamma` *or* `energy` | — | Lorentz factor, or the kinetic energy (`MeV`, `GeV`, …) |
+| species (0 … N, `species`, `species2`, …) | `name` | — | a particle for `bunch.species` besides the built-in ones (README, Bunch particles) |
+| | `mass` | — | mass of one particle (`m_e`, `m_p`, `u`, `kg`, `MeV/c^2`, `GeV/c^2`) |
+| | `charge` | — | charge of one particle in e (any value but 0, e.g. `-1`, `2`) |
+| | `lifetime`, `decay` | 0, true | proper lifetime (`ns`, `us`, `s`, …; 0: stable); `decay = false`: the particles do not decay |
+| | `daughter`, `decay_mode` | none, `two_body` | name of a lighter species of the same charge into which the particle decays; `two_body`: with one massless neutral partner (built in: `pion±` → `muon±`), `michel`: three-body with the Michel spectrum (built in: `muon∓` → `electron` / `positron`). Without a daughter a decayed particle is removed |
+| bunch (0 … N, `bunch`, `bunch2`, …) | `particle.mass`, `particle.charge` | —, 1 | instead of `species` (key names of the VLPL family): mass of one particle (`m_e`, `m_mu`, `m_pi`, `m_p`, `u`, `MeV/c^2`, `GeV/c^2`, `kg`) and its charge in e (any value but 0). A mass and charge matching a built-in particle within 10⁻³ give that particle. Together with `species`: error |
+| | `lifetime`, `product_lifetime` | that of the species; that of the daughter | proper lifetime of the particles of this bunch (0: stable); of its daughters (the muons of a pion bunch) |
+| | `name`, `species` | `bunch`, `bunch2`, …; electron | label (beam files, openPMD species); the particle: `electron`, `positron`, `proton`, `antiproton`, `muon-`, `muon+`, `pion-`, `pion+` (also `mu-`, `mu+`, `pi-`, `pi+`), or the name of a `species` block |
+| | `decay` | true for muons and pions (accepted on 2026-12-06), else that of the species | unstable particles decay with their proper lifetime; `false` switches it off |
+| | `decay_products` | true for pions and muons (accepted on 2026-12-06), and for a species with a `daughter` | a decayed macroparticle becomes one macroparticle of the daughter (π± → μ± ν, μ∓ → e∓ ν ν: same weight, charge and position, momentum of the decay; the number of macroparticles does not grow); the daughters are the beam species `<name>_mu`, `<name>_e`, `<name>_mu_e` (other daughters: `<name>_<species>`) and decay further (π → μ → e). Products with v_z below 0.3 c (plasma: `numerics.vz_min`) are removed and counted in `decay.txt`. `false`: the decayed particle is removed |
+| | `charge` | — | total charge of the bunch (its magnitude; the sign comes from `species`) |
+| | `gamma` *or* `energy` | — | Lorentz factor, or the kinetic energy of one particle (`MeV`, `GeV`, …): γ = 1 + energy / (m c²) with the mass of the species |
 | | `energy_spread` | 0 | relative rms spread of p_z |
 | | `sigma_x`, `sigma_y` | —, σ_x | rms transverse sizes |
 | | `distribution_z`, `sigma_z`, `length` | gaussian | `gaussian` with rms `sigma_z` (in the lab at t = 0), `flattop` of full `length`, or `function`: `profile_z(zeta)` on [`zeta_min`, `zeta_max`] |
@@ -36,9 +45,9 @@ expressions).
 | | `zeta_center`, `x0`, `y0` | 0.75 window, 0, 0 | position of the centre in the window; transverse offset |
 | | `macroparticles`, `seed` | 100000, k (block number) | each bunch draws from its own seed |
 | | `shot_noise`, `noise_wavelength`, `beamlet` | random, —, 4 | `fawley`: bunching noise of the real electrons at noise_wavelength (Fawley, PRST-AB 5, 070701 (2002)) |
-| bunch (`file`) | `file` | — | the bunch is read from an openPMD particle file (this code, GEM-PIC-RZ, FBPIC, HiPACE++, WarpX, …; HDF5 build). Path relative to the working directory or to the deck. The shape keys (`energy`, `sigma_*`, `emittance_*`, `distribution_*`, `species`) are then not allowed: everything comes from the file (README, Bunches from files) |
+| bunch (`file`) | `file` | — | the bunch is read from an openPMD particle file (this code, GEM-PIC-RZ, FBPIC, HiPACE++, WarpX, …; HDF5 build). Path relative to the working directory or to the deck. The shape keys (`energy`, `sigma_*`, `emittance_*`, `distribution_*`, `species`) are then not allowed: everything comes from the file, also the charge and mass of the particle; a muon or pion in the file decays unless `decay = false`, another unstable particle with `lifetime` (README, Bunches from files) |
 | | `file_species`, `file_iteration` | the only non-empty species, the last | species and iteration of the file |
-| | `select` | all | expression of x, y, z, ux, uy, uz, gamma: particles with a non-zero value are kept (z: position relative to the charge centroid of the species, momenta in m_e c) |
+| | `select` | all | expression of x, y, z, ux, uy, uz, gamma: particles with a non-zero value are kept (z: position relative to the charge centroid of the species, momenta in m c of the species) |
 | | `zeta_center` | — | the charge centroid of the selected particles is placed here (required) |
 | | `x0`, `y0` | 0 | transverse shift |
 | | `charge` | from the file | rescales the weights to this total charge |
@@ -99,6 +108,10 @@ dE/E (of γ, accumulated centred), rms sizes σ_x, σ_y [µm], normalized rms em
 (√(⟨x²⟩⟨u_x²⟩ − ⟨x u_x⟩²), centred), ⟨ζ⟩ and σ_z [µm], and the centroid ⟨x⟩, ⟨y⟩ [µm]. `slices_NNNNNN.txt`
 (`output.slice_length`) has the same columns per slice of ζ (name, slice centre [µm], then N … ⟨y⟩); empty slices are
 left out.
+
+`decay.txt` (with decay products): at the steps of `diag.txt`, the step, z [mm], and the number of macroparticles and
+the charge [pC] of the decay products removed so far because the push in z cannot follow them (v_z < 0.3 c, with
+plasma v_z < `numerics.vz_min`); the header names the threshold.
 
 `ionization.txt` (with ionizing ion blocks): per step and ionizing species, the step, z [mm], the name, the mean
 charge state and the charge freed in the step [pC], then the charge-state fractions f(0) … f(Zmax) of the ions that

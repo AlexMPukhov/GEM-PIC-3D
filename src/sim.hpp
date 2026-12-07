@@ -21,6 +21,7 @@
 #include "external.hpp"
 #include "laser_file.hpp"
 #include "portable.hpp"
+#include "species.hpp"
 
 // an ion species on the device: mass [m_e], mobile, ionizing, highest charge state, offset of its levels in the ADK
 // table, lowest field at which any of its levels ionizes
@@ -60,7 +61,13 @@ struct Config {
     double noise_lambda = 0; int beamlet = 4; unsigned long seed = 1;
     struct Bunch {
         std::string name = "bunch";
-        double q = -1;                                  // charge number: -1 electrons, +1 positrons
+        double q = -1;                                  // charge of a particle in e (any value but 0): -1 electrons
+        double mass = 1;                                // mass of a particle in m_e (momenta are p / (m c))
+        double lifetime = 0;                            // proper lifetime in code time units (0: stable or decay off)
+        std::string species = "electron";               // bunch.species: a built-in particle or a block species
+        // decay with products (pion -> muon): a decayed particle becomes one of bunch `daughter` (same weight
+        // and charge); that bunch is made by the code (product = true: nothing is loaded into it)
+        int daughter = -1; bool product = false, michel = false;
         double charge = 0, gamma = 1, sigx = 0, sigy = 0, sigz = 0, length = 0;   // length > 0: flat-top in z
         double emitx = 0, emity = 0, espread = 0, zeta_center = 0, x0 = 0, y0 = 0;
         long nmacro = 0;
@@ -82,6 +89,13 @@ struct Config {
     std::vector<Bunch> bunches;
     std::vector<Bunch> bunch_list() const;             // `bunches`, or the single bunch of the fields above
     void parse_bunches(const Deck& d);                 // sim_bunches.cpp
+    // particle species of the bunches (species.hpp): the built-in particles and the blocks species, species2, ...
+    std::vector<SpeciesDef> species_defs;
+    void parse_species(const Deck& d);                 // species.cpp
+    const SpeciesDef* find_species(const std::string& name) const;
+    const SpeciesDef* match_species(double mass, double q) const;   // by mass and charge (bunch files)
+    double beam_mass(int index) const { return index < int(bunch_list().size()) ? bunch_list()[index].mass : 1.0; }
+    double beam_charge(int index) const { return index < int(bunch_list().size()) ? bunch_list()[index].q : -1.0; }
     void parse_bunch_file(const Deck& d, const std::string& b, Bunch& u);   // bunch.file (sim_bunch_file.cpp)
     // undulators and transport elements (blocks undulator, quadrupole, plasma_lens, solenoid; code units)
     std::vector<Undulator> undulators;
@@ -140,6 +154,7 @@ struct Config {
         return v;
     }
     int nbunch() const { return bunches.empty() ? 1 : int(bunches.size()); }
+    int nloaded() const { int n = 0; for (const auto& b : bunches) n += !b.product; return bunches.empty() ? 1 : n; }   // without the product bunches
     int beam_index(int sp) const { return is_bunch(sp) ? -sp : sp >= SP_INJECTED ? nbunch() + 1 + sp - SP_INJECTED : nbunch(); }
     int beam_bit(int index) const { return index < nbunch() ? 1 : index == nbunch() ? 2 : 4; }
     double plasma_density(double x, double y, double z) const;   // x, y relative to the axis (lab)
@@ -209,12 +224,13 @@ struct Laser {
     }
 };
 
+// life: remaining proper lifetime of an unstable beam particle (code time; 0: stable), drawn at the start
 // w: number of real particles (code units of n_c / k0^3), q: charge number (-1 electron), qm = q / mass (in m_e),
 // z: lab position (beam list: the plane z = s after a push; streaming particles move in z within a level),
 // sp: species (0 bunch, 1 trapped plasma electron, 2 plasma electron streaming, SP_ION + k ion species k
 // streaming, SP_FREED + k electron freed by the ionization of species k, SP_INJECTED + k such an electron in
 // the beam list), id: key of the random numbers of the ionization.
-struct Particle { double x, y, zeta, px, py, pz, w, rem, z, q, qm; int alive, sp; unsigned long long id; };
+struct Particle { double x, y, zeta, px, py, pz, w, rem, z, q, qm, life; int alive, sp; unsigned long long id; };
 // beam list, alive: 0 lost, 1 own, 2 handed to the rank below during the push (rem = z still to go), 3 adopted,
 // 4 slower than numerics.vz_min: leaves the beam list and streams in the current march from its (z, zeta)
 // streaming list, alive: 1 streaming, 0 lost, 5 trapped (reached the next level), 6 waiting (joins the march at
@@ -289,6 +305,9 @@ public:
     Buf<Particle> parts;
     long np = 0;                            // particles in `parts`
     long lost_total = 0;
+    Buf<double> drop_;                      // decay products removed as too slow (this rank): number, sum(w q)
+    std::vector<double> decay_dropped();    // the same, summed over the ranks (collective)
+    void write_decay(FILE* f, bool header); // decay.txt (rank 0)
     // plasma: streaming particles of the current march, the streaming current of level s0 per half-cell
     // (spectra; the prediction of the next step), the current of one half-cell (real space, spectra), scratch
     Buf<Particle> strm, strm_bk;

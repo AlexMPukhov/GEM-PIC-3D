@@ -77,7 +77,10 @@ void Deck::override_from(const std::string& a) {
     const auto dot = eq == std::string::npos ? std::string::npos : a.rfind('.', eq);
     if (dot == std::string::npos || eq == std::string::npos)
         throw std::runtime_error("override '" + a + "' must read block.key=value");
-    set(trim(a.substr(0, dot)), trim(a.substr(dot + 1, eq - dot - 1)), trim(a.substr(eq + 1)), -1);
+    std::string blk = trim(a.substr(0, dot)), key = trim(a.substr(dot + 1, eq - dot - 1));
+    // the keys particle.mass, particle.charge of a bunch: bunch.particle.mass=... is block bunch, key particle.mass
+    if (blk.size() > 9 && blk.compare(blk.size() - 9, 9, ".particle") == 0) { blk.erase(blk.size() - 9); key = "particle." + key; }
+    set(blk, key, trim(a.substr(eq + 1)), -1);
 }
 
 bool Deck::has(const std::string& b, const std::string& k) const {
@@ -166,6 +169,9 @@ double parse_with_unit(const std::string& text, Kind kind, const std::string& wh
         {"rad", {Kind::Angle, 1.0}}, {"mrad", {Kind::Angle, 1e-3}}, {"deg", {Kind::Angle, M_PI / 180}},
         {"u", {Kind::Mass, 1.66053906660e-27}}, {"m_p", {Kind::Mass, 1.67262192369e-27}},
         {"m_e", {Kind::Mass, 9.1093837015e-31}}, {"kg", {Kind::Mass, 1.0}},
+        {"m_mu", {Kind::Mass, 105.6583755 * 1.78266192162790e-30}}, {"m_pi", {Kind::Mass, 139.57039 * 1.78266192162790e-30}},
+        {"MeV/c^2", {Kind::Mass, 1.78266192162790e-30}}, {"GeV/c^2", {Kind::Mass, 1.78266192162790e-27}},
+        {"us", {Kind::Time, 1e-6}}, {"s", {Kind::Time, 1.0}},
         {"eV", {Kind::Energy, 1.0}}, {"keV", {Kind::Energy, 1e3}}, {"MeV", {Kind::Energy, 1e6}},
         {"GeV", {Kind::Energy, 1e9}}, {"T", {Kind::Field, 1.0}}, {"mT", {Kind::Field, 1e-3}},
         {"T/m", {Kind::Gradient, 1.0}}};                                              // energies in eV

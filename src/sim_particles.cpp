@@ -13,6 +13,20 @@ void Simulation::push(double s0, double s1, long i0, long i1) {
     c.hmin = 1e300;
     for (int m = 0; m + 1 < N; ++m) c.hmin = std::min(c.hmin, cfg.dzeta(m));
     c.Y0 = Y0; c.ext = external();
+    c.ndec = 0;
+    if (drop_.size() != 2) { drop_.resize(2); drop_.zero(); }
+    c.drop = drop_.data();
+    for (size_t k = 0; k < cfg.bunches.size() && k < size_t(PushCtx::MAXDEC); ++k) {
+        const Config::Bunch& B = cfg.bunches[k];
+        PushCtx::Decay D{0, 0, 1, 0, B.seed, 0, 0};
+        if (B.daughter > 0) {
+            const Config::Bunch& T = cfg.bunches[B.daughter];
+            D.to = B.daughter; D.md = T.mass; D.life = T.lifetime;
+            D.pstar = (B.mass * B.mass - T.mass * T.mass) / (2 * B.mass * T.mass);
+            D.michel = B.michel; D.xm = B.mass / (2 * T.mass);
+        }
+        c.dec[k] = D; c.ndec = int(k) + 1;
+    }
     c.ylo = yf ? -1e300 : cfg.ynode[1]; c.yhi = yf ? 1e300 : cfg.ynode[cfg.ny - 1];
     Particle* P = parts.data();
     par_for(i1 - i0, [=] HD(long k) {

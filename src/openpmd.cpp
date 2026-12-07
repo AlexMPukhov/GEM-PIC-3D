@@ -287,6 +287,7 @@ void Simulation::write_openpmd(const Config::OutGroup& g, bool fields, bool beam
             const std::string sg = pp + "/" + names[sp];
             { Handle h(W.groups(sg), H5Gclose, sg); }
             const hsize_t np = ps.size();
+            const double msp = cfg.beam_mass(sp), qsp = cfg.beam_charge(sp);   // of one particle [m_e], [e]
             std::vector<double> col(np);
             auto record = [&](const std::string& rec, const std::vector<double>& dim, unsigned mw, double wp) {
                 Handle h(W.groups(sg + "/" + rec), H5Gclose, rec);
@@ -315,9 +316,9 @@ void Simulation::write_openpmd(const Config::OutGroup& g, bool fields, bool beam
             constant("positionOffset/y", 0.0, L);
             constant("positionOffset/z", s, L);
             record("momentum", unitDim(1, 1, -1, 0), 0u, 1.0);
-            component("momentum/x", [](const Particle& p, double, double) { return p.px; }, ME * C0);
-            component("momentum/y", [](const Particle& p, double, double) { return p.py; }, ME * C0);
-            component("momentum/z", [](const Particle& p, double, double) { return p.pz; }, ME * C0);
+            component("momentum/x", [](const Particle& p, double, double) { return p.px; }, msp * ME * C0);
+            component("momentum/y", [](const Particle& p, double, double) { return p.py; }, msp * ME * C0);
+            component("momentum/z", [](const Particle& p, double, double) { return p.pz; }, msp * ME * C0);
             {
                 for (size_t k = 0; k < np; ++k) col[k] = ps[k]->w * Wsi;
                 Handle ds(W.data(sg + "/weighting", {np}, col.data(), true), H5Dclose, "weighting");
@@ -337,8 +338,8 @@ void Simulation::write_openpmd(const Config::OutGroup& g, bool fields, bool beam
                 Writer::attr(h, "shape", std::vector<unsigned long long>{np});
                 Writer::attr(h, "unitSI", 1.0);
             };
-            constRecord("charge", unitDim(0, 0, 1, 1), (np ? ps[0]->q : -1.0) * QE);
-            constRecord("mass", unitDim(0, 1, 0, 0), ME);
+            constRecord("charge", unitDim(0, 0, 1, 1), qsp * QE);
+            constRecord("mass", unitDim(0, 1, 0, 0), msp * ME);
             {   // one particle patch with the bounding box (lab z = zeta + s)
                 double lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0};
                 for (size_t k = 0; k < np; ++k) {
