@@ -7,6 +7,7 @@ void Config::parse_bunches(const Deck& d) {
     auto L = [&](const std::string& b, const std::string& k) { return d.num(b, k, Kind::Length) / Lu; };
     auto Ld = [&](const std::string& b, const std::string& k, double def) { return d.has(b, k) ? L(b, k) : def; };
     bunches.clear();
+    std::vector<std::string> blocks;                   // the deck block of every bunch
     for (int k = 1; d.has_block(k == 1 ? "bunch" : "bunch" + std::to_string(k)); ++k) {
         const std::string b = k == 1 ? "bunch" : "bunch" + std::to_string(k);
         Bunch u;
@@ -15,16 +16,37 @@ void Config::parse_bunches(const Deck& d) {
             parse_bunch_file(d, b, u);
             u.seed = (unsigned long)d.integer(b, "seed", k);
             for (const auto& o : bunches) if (o.name == u.name) throw std::runtime_error(b + ".name: '" + u.name + "' given twice");
-            bunches.push_back(u);
+            bunches.push_back(u); blocks.push_back(b);
             continue;
         }
+        // the particle: a built-in one or a block species; decay of an unstable particle unless bunch.decay = false
+        // (convention of the VLPL family, A. Pukhov 2026-12-06): species = <name>, or particle.mass and
+        // particle.charge (of one particle, in e) instead; `charge` is the total charge of the bunch
         const std::string sp = d.str(b, "species", "electron");
-        if (sp == "positron") u.q = 1;
-        else if (sp != "electron") throw std::runtime_error(b + ".species must be electron or positron");
+        SpeciesDef own;
+        const SpeciesDef* sd = find_species(sp);
+        if (d.has(b, "particle.mass") || d.has(b, "particle.charge")) {
+            if (d.has(b, "species")) throw std::runtime_error(b + ": give species, or particle.mass and particle.charge, not both");
+            own.name = "particle";
+            own.mass = d.has(b, "particle.mass") ? d.num(b, "particle.mass", Kind::Mass) / me_SI : 1.0;
+            own.q = d.num(b, "particle.charge", Kind::None, 1.0);
+            if (!(own.mass > 0)) throw std::runtime_error(b + ".particle.mass must be positive");
+            if (own.q == 0 || !std::isfinite(own.q)) throw std::runtime_error(b + ".particle.charge (of one particle, in e) must not be zero");
+            sd = match_species(own.mass, own.q);       // a known particle (within 1e-3): its name, lifetime, decay
+            if (!sd) sd = &own;
+        }
+        if (!sd) {
+            std::string l;
+            for (const auto& s : species_defs) l += (l.empty() ? "" : ", ") + s.name;
+            throw std::runtime_error(b + ".species: unknown particle '" + sp + "' (known: " + l + "; others: a block species with name, mass, charge)");
+        }
+        u.species = sd->name; u.q = sd->q; u.mass = sd->mass;
+        u.lifetime = d.flag(b, "decay", sd->decay) ? (d.has(b, "lifetime") ? d.num(b, "lifetime", Kind::Time) : sd->lifetime) / Tu : 0;
+        if (u.lifetime < 0) throw std::runtime_error(b + ".lifetime must be >= 0");
         u.charge = std::fabs(d.num(b, "charge", Kind::Charge));
         const int ng = d.has(b, "energy") + d.has(b, "gamma") + d.has(b, "gamma_function");
         if (ng != 1) throw std::runtime_error(b + ": give one of energy, gamma, gamma_function");
-        u.gamma = d.has(b, "gamma") ? d.num(b, "gamma", Kind::None) : d.has(b, "energy") ? 1 + d.num(b, "energy", Kind::Energy) / 0.51099895e6 : 2;
+        u.gamma = d.has(b, "gamma") ? d.num(b, "gamma", Kind::None) : d.has(b, "energy") ? 1 + d.num(b, "energy", Kind::Energy) / (MEC2_MEV * 1e6 * u.mass) : 2;   // energy: kinetic, of one particle
         if (!(u.gamma > 1)) throw std::runtime_error(b + ": gamma must be > 1");
         if (d.str(b, "distribution_r", "gaussian") != "function") { u.sigx = L(b, "sigma_x"); u.sigy = Ld(b, "sigma_y", u.sigx); }
         const std::string dz = d.str(b, "distribution_z", "gaussian");
@@ -70,7 +92,36 @@ void Config::parse_bunches(const Deck& d) {
             if (!(u.gamma > 1)) throw std::runtime_error(b + ".gamma_function: the mean gamma must be > 1");
         }
         for (const auto& o : bunches) if (o.name == u.name) throw std::runtime_error(b + ".name: '" + u.name + "' given twice");
-        bunches.push_back(u);
+        bunches.push_back(u); blocks.push_back(b);
+    }
+    // decay with products (bunch.decay_products, default on): a bunch of the daughter species for every bunch of
+    // a decaying species with a daughter, after the bunches of the deck; nothing is loaded into it
+    // (a product bunch can decay further: pion -> muon -> electron; one switch for the chain)
+    for (size_t k = 0; k < bunches.size(); ++k) {
+        const std::string b = blocks[k];
+        const SpeciesDef* sd = find_species(bunches[k].species);
+        const bool can = sd && !sd->daughter.empty() && bunches[k].lifetime > 0;
+        if (!bunches[k].product && d.has(b, "decay_products") && !can && d.flag(b, "decay_products", false))
+            throw std::runtime_error(b + ".decay_products: the particle " + bunches[k].species + " has no decay with products (or decay = false)");
+        if (!can || !d.flag(b, "decay_products", true)) continue;
+        const SpeciesDef* t = find_species(sd->daughter);
+        Bunch u;
+        // names as in GEM-PIC-RZ: <name>_mu, <name>_e, <name>_mu_e; other daughters by their species name
+        const std::string suf = t->name.compare(0, 4, "muon") == 0 ? "mu" : t->name == "electron" || t->name == "positron" ? "e" : t->name;
+        u.name = bunches[k].name + "_" + suf; u.species = t->name; u.q = t->q; u.mass = t->mass;
+        u.lifetime = t->decay ? t->lifetime / Tu : 0;
+        // product_lifetime: the lifetime of the daughters of this bunch (the muons of a pion bunch; tests)
+        if (!bunches[k].product && d.has(b, "product_lifetime")) u.lifetime = d.num(b, "product_lifetime", Kind::Time) / Tu;
+        // mean gamma of the daughters: gamma of the parent times E* / (m c^2)
+        u.gamma = bunches[k].gamma * (sd->mass * sd->mass + t->mass * t->mass) / (2 * sd->mass * t->mass);
+        if (sd->michel) u.gamma = bunches[k].gamma * 0.35 * sd->mass / t->mass;   // <E*> = 7/20 M c^2
+        // its own key for the decays of the daughters (the particle ids are those of the parents)
+        u.zeta_center = bunches[k].zeta_center; u.seed = (unsigned long)(species_mix(bunches[k].seed) >> 16); u.product = true;
+        bunches[k].michel = sd->michel;
+        for (const auto& o : bunches) if (o.name == u.name) throw std::runtime_error(b + ": the name '" + u.name + "' of its decay products is taken");
+        if (bunches.size() >= 16) throw std::runtime_error(b + ".decay_products: at most 16 bunches (with the product bunches)");
+        bunches[k].daughter = int(bunches.size());
+        bunches.push_back(u); blocks.push_back(b);
     }
     if (bunches.empty()) { nmacro = 0; charge = 0; gamma = 1; zeta_center = 0.75 * Lwin; return; }
     const Bunch& f = bunches[0];
@@ -100,11 +151,12 @@ void Simulation::load_bunch() {
     const std::vector<Config::Bunch> list = cfg.bunch_list();
     for (size_t kb = 0; kb < list.size(); ++kb) {
     const Config::Bunch& B = list[kb];
+    if (B.product) continue;                           // filled by the decays of its parent bunch
     if (B.from_file) { load_bunch_file(B, int(kb), mine, hlo, hhi, ylo, yhi, yoff); continue; }
     std::mt19937_64 rng(B.seed);
     std::normal_distribution<double> G(0, 1);
     std::uniform_real_distribution<double> U(-0.5, 0.5);
-    const double Ne = B.charge / e_SI;
+    const double Ne = B.charge / (std::fabs(B.q) * e_SI);   // real particles
     const double W = (B.nmacro > 0 ? Ne / B.nmacro : 0) / (cfg.nc * std::pow(cfg.Lu, 3));   // code weight
     const double p0 = std::sqrt(B.gamma * B.gamma - 1);
     const int M = B.noise == "fawley" ? B.beamlet : 1;
@@ -203,7 +255,10 @@ void Simulation::load_bunch() {
             p.x = x - vx * zz / vz + 0.5 * cfg.Lx; p.y = y - vy * zz / vz + yoff;
             p.zeta = B.zeta_center + zz / vz;
             p.px = px; p.py = py; p.pz = pz; p.w = W; p.alive = 1;
-            p.q = B.q; p.qm = B.q; p.sp = -int(kb); p.z = 0;
+            p.q = B.q; p.qm = B.q / B.mass; p.sp = -int(kb); p.z = 0;
+            p.id = (unsigned long long)(ib * M + j);       // index in the bunch: key of the decay
+            // unstable: the proper time of the decay, exponential with the lifetime (key: seed, index in the bunch)
+            if (B.lifetime > 0) p.life = decay_time(B.lifetime, B.seed, (unsigned long long)(ib * M + j));
             int hc; double f;
             zh.locate(p.zeta, hc, f);
             if (p.zeta < 0 || hc > N - 2 || p.y < ylo || p.y > yhi) { if (comm.rank == 0) ++lost_total; continue; }
@@ -225,6 +280,7 @@ void Simulation::comoving_fields_per_bunch() {
     const size_t n = size_t(ns) * nk;
     Buf<cpx> sx(n), sy(n);
     for (int k = 0; k < cfg.nbunch(); ++k) {
+        if (istep == 0 && s == 0 && k < int(cfg.bunches.size()) && cfg.bunches[k].product) continue;   // empty at the start
         std::vector<Particle> one;
         for (const auto& p : all) if (p.sp == -k) one.push_back(p);
         set_particles(one);

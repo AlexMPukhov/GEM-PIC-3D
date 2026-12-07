@@ -20,7 +20,7 @@ with the radiation of the bunch resolved on the grid and acting back on it
 
 ```
 make                      # build/gempic3d and build/tests (C++17, OpenMP, no external libraries)
-make test                 # 118 checks against analytic references, a few minutes on one core
+make test                 # 190 checks against analytic references, a few minutes on one core
 make physics              # ion collapse, undulator radiation energy: 13 s on an RTX 5090, 4.5 min on 24 cores
 make MPI=1 BUILD=build-mpi                 # MPI (mpicxx); test: sh tests/mpi.sh build-mpi/gempic3d
 make CUDA=1 CUDA_ARCH=-arch=sm_120 BUILD=build-gpu  # GPU (nvcc, cuFFT; sm_80 A100, sm_90 H100/GH200); add MPI=1 for both
@@ -188,7 +188,8 @@ Stage 1 of the physics of GEM-PIC-RZ, with the same algorithm (`src/sim_plasma.c
   plane wave (`type = plane_wave`, the default) stays as before; it is not changed by the plasma.
 - **Net current:** with plasma the k⊥ = 0 current is kept (a 1D plasma wave, not a net current in a periodic box),
   and the sponge uses the bound field of the beam list only.
-- **Several bunches** (`bunch`, `bunch2`, …): electrons or positrons (`species`), Gaussian or flat-top, with
+- **Several bunches** (`bunch`, `bunch2`, …): electrons, positrons or any other particle (`species`, see Bunch
+  particles), Gaussian or flat-top, with
   offsets, each from its own seed (e.g. a drive and a witness bunch). The co-moving initial field
   −(∇⊥² + γ⁻²∂ζ²)ψ = ρ is solved for each bunch with its own γ and the forward fields are summed. `diag.txt`
   holds the moments of all bunches together; the beam files and openPMD have one species per bunch name.
@@ -224,7 +225,8 @@ ramps of a few cells (`"min(max((r - 0.475 mm) / (50 um), 0), 1)"`).
 
 As in GEM-PIC-RZ (`src/beam_import.*` ported from there, `src/sim_bunch_file.cpp`; HDF5 build): a bunch block with
 `file` reads its particles from an openPMD 1.x particle file, of this code (`output.format = openpmd`), of GEM-PIC-RZ
-or of any other code (FBPIC, HiPACE++, WarpX, …). Electrons and positrons (charge and mass are checked).
+or of any other code (FBPIC, HiPACE++, WarpX, …). The charge and mass of the particle are taken from the file (any
+species; a muon or pion is recognized by them and decays, see Bunch particles).
 
 ```
 bunch {
@@ -254,6 +256,115 @@ bunch {
 
 `bunches.txt` holds the moments of every beam species per output step, `slices_NNNNNN.txt` (`output.slice_length`)
 the same per slice along ζ, e.g. the centroid and emittance of the tail of a bunch (`docs/input_deck.md`).
+
+## Bunch particles: any charge and mass, decay
+
+A bunch consists of electrons by default. `bunch.species` names another particle:
+
+| `species` | mass | charge | proper lifetime |
+|---|---|---|---|
+| `electron`, `positron` | m_e | ∓e | stable |
+| `proton`, `antiproton` | 1836.15267343 m_e | ±e | stable |
+| `muon-`, `muon+` (`mu-`, `mu+`) | 105.6583755 MeV/c² | ∓e | 2.1969811 µs |
+| `pion-`, `pion+` (`pi-`, `pi+`) | 139.57039 MeV/c² | ∓e | 26.033 ns |
+
+Any other particle is given in the bunch by `particle.mass` and `particle.charge` instead of `species` (the key
+names of the whole VLPL family, A. Pukhov 2026-12-06; `charge` stays the total charge of the bunch):
+
+```
+bunch {
+  particle.mass   = 3.727379 GeV/c^2   # m_e, m_mu, m_pi, m_p, u, MeV/c^2, GeV/c^2, kg
+  particle.charge = 2                  # of one particle, in e: any value but 0 (default 1)
+  lifetime = 0                         # proper lifetime, optional (0: stable)
+  charge   = 100 pC                    # of the whole bunch
+  ...
+}
+```
+
+A mass and charge that match a built-in particle within 10⁻³ give that particle (with its lifetime and decay).
+`species` together with `particle.mass` or `particle.charge` is an error. A particle that is used by several
+bunches, or that decays into another one, can also be a named block `species` (further ones `species2`, …; an
+extension of this code):
+
+```
+species {
+  name = alpha
+  mass = 3.727379 GeV/c^2      # also m_e, m_p, u, kg, MeV/c^2
+  charge = 2                   # of one particle, in e: any value but 0
+  lifetime = 0                 # proper lifetime (0: stable), e.g. 2 ps; decay = false switches the decay off
+}
+bunch {
+  species = muon+
+  charge  = 100 pC             # of the whole bunch
+  energy  = 1 GeV              # kinetic energy of one particle
+  ...
+}
+bunch2 {
+  species = alpha
+  ...
+}
+```
+
+- **Units:** momenta are u = p/(m c) with the mass of the particle's own species, everywhere (push, files,
+  `diag.txt`, emittances ε_n = rms of x and u_x). `bunch.charge` is the charge of the whole bunch; it holds
+  charge / |q| particles. `bunches.txt` gives Q and the kinetic energy (γ − 1) m c², `diag.txt` W_kin with the masses;
+  openPMD species carry their charge and mass.
+- **Push:** RK4 in z with q/m of the particle; the slippage dζ/dz = −(γ − u_z)/u_z is exact (no 1/(2γ²)), so slow
+  heavy particles are followed as long as they stay in the window, which moves with c: a particle of velocity β
+  falls back by (1/β − 1) per unit of z. The push with z as the time needs v_z > 0.3 c, and with plasma a beam
+  particle slower than `numerics.vz_min` (0.8 c) would leave the beam list: a bunch below these limits is refused.
+- **Decay** (on by default for muons and pions: accepted by A. Pukhov on 2026-12-06; `bunch.decay = false` switches
+  it off; a `species` block decays if it has a `lifetime`): every particle gets the proper time of its decay,
+  −τ ln U, at the start, from the seed of its bunch and its index in the bunch. The push integrates its proper time,
+  dτ = dt/γ = dz/(c u_z), with the RK4 weights; when the time is used up the particle decays. The result does not
+  depend on the number of ranks, the threads, the steps or a restart (the remaining time is part of the particle).
+- **Decay products, π± → μ± ν** (`bunch.decay_products`, on by default for pions and muons, in the whole VLPL family:
+  accepted by A. Pukhov on 2026-12-06, with the condition that the number of macroparticles does not grow;
+  `decay_products = off` is the switch): a decayed pion
+  macroparticle *becomes* one muon macroparticle of the same weight, charge and position. No particle is created,
+  the list never grows, the charge on the grid is unchanged. The branching ratio is taken as 100 % (real: 99.988 %).
+  In the pion rest frame the muon has p* = (m_π² − m_μ²)/(2 m_π) = 29.792 MeV/c in an isotropic direction (two
+  numbers from the bunch seed and the particle's index); the momentum is boosted with the pion's velocity. The
+  neutrino is not followed. In the lab the muon energy is uniform between γ_π(E* ∓ β_π p*), that is 0.573 … 1 of
+  the pion energy for fast pions, and the angle to the pion is at most p*/(m_μ γ_π β_π) = 0.282/(γ_π β_π) rad. The
+  decay point inside a push sub-step is reconstructed (the muon flies and ages from there). The muon then decays
+  with its own lifetime (next item). The muons of a pion bunch `name` are the beam species `name_mu` in
+  `bunches.txt`, the beam files and openPMD, with the muon mass.
+- **μ∓ → e∓ ν ν** (the same switch; accepted by A. Pukhov on 2026-12-06): a decayed muon macroparticle becomes one
+  electron (positron) macroparticle of the same weight and position. In the muon rest frame the electron energy
+  is E* = x m_μ c²/2 with the Michel spectrum dN/dx = 2x²(3 − 2x), 0 ≤ x ≤ 1 (largest energy 52.83 MeV, mean
+  7/20 m_μ c² = 36.98 MeV; the electron mass is neglected in the spectrum), in an isotropic direction (unpolarized
+  muons), boosted with the muon's velocity. The neutrinos are not followed. The electrons of a muon bunch `name`
+  are the beam species `name_e`; for a pion bunch the chain gives `name_mu` and `name_mu_e` (the names of
+  GEM-PIC-RZ). These electrons carry on average 35 % of the muon energy and spread over angles of about
+  1/γ_μ, so most of them leave the wake or the window soon; they are followed while they stay.
+- **Products the push cannot follow:** the push uses z as the time and needs v_z > 0.3 c (with plasma: v_z above
+  `numerics.vz_min`, 0.8 c). An electron emitted backwards in the frame of a slow muon moves slowly or backwards in
+  the lab. Such a product is removed at the decay and counted: `decay.txt` gives, at the steps of `diag.txt`, the
+  number of macroparticles and the charge removed so far. For electrons (massless) the removed fraction of the
+  decays is (1 − β_μ)(1 + v)/(2(1 − v β_μ)) with v the threshold:
+
+  | γ_μ | 2 | 3 | 10 | 30 | 100 |
+  |---|---|---|---|---|---|
+  | v_z < 0.3 c (no plasma) | 11.8 % | 5.2 % | 0.46 % | 0.05 % | 0.005 % |
+  | v_z < 0.8 c (plasma, default `vz_min`) | 39 % | 21 % | 2.2 % | 0.25 % | 0.02 % |
+
+  Muons from pions are always fast enough when the pion is (their γ is at least 0.76 γ_π).
+- `decay_products = false`: the decayed particle is removed (pions and muons of that bunch). A `species` block can
+  name a `daughter` (a lighter species of the same charge) and `decay_mode = two_body` (default: one massless
+  neutral partner) or `michel`.
+- **Cost:** none in particles: the number of macroparticles never grows, a decay changes the species of one
+  macroparticle. Per pushed particle one more branch.
+- **What to expect:** the decay length is γβ cτ: 659 m × γβ for muons, 7.80 m × γβ for pions. At 1 GeV kinetic
+  energy that is 6.9 km (muons, loss 1.5 × 10⁻⁴ per metre) and 63 m (pions, 1.6 % per metre). In the window a
+  particle slips back by about cτ/γ per lifetime (659 m/γ for muons), so the decay matters for pions and for long
+  transport, not within one plasma stage of muons.
+- **Not included:** the neutrinos, the rare pion channels (π → e ν, 1.2 × 10⁻⁴), the polarization of the muons
+  (muons from pion decay are polarized, which makes the electron direction anisotropic in the muon frame), the
+  radiative corrections and the electron mass in the Michel spectrum, the different field kick of parent and
+  daughter within the sub-step of the decay, decay of particles that left the beam list, neutral particles,
+  plasma species other than electrons and positive ions. At most 16 bunches (with the product bunches) when decay
+  products are on.
 
 ## Undulators and transport elements
 
@@ -525,7 +636,8 @@ diag.light {
 
 - **`fields_NNNNNN.bin`** (native): the selected components in the planes y = 0 and x = 0, in the format of
   the GUI frames (one JSON header line with the grids and the component list, then float32 arrays).
-- **`beam_<species>_NNNNNN.txt`** (native): x, y, ζ [µm], p_x, p_y, p_z [m c], weight [real electrons].
+- **`beam_<species>_NNNNNN.txt`** (native): x, y, ζ [µm], p_x, p_y, p_z [m c, m: the mass of the species], weight
+  [real particles].
 - **`axis_NNNNNN.txt`** (`axis = true`): ζ [µm], E_z, E_x − B_y, E_y + B_x [m c ω0/e] on the axis, and n_e/n0
   with plasma.
 - **openPMD** (`format = openpmd` or `both`, build with `make HDF5=1`): openPMD 1.1.0, one HDF5 file per output
@@ -580,6 +692,13 @@ diag.light {
 | intense beam in a drift (4 kA, γ = 1000, σ_r = 10 µm): radial momentum gained in one step by the electrons at 0.5 … 2 σ_r against E_r Δz/γ² (Gauss's law with the TSC widening), sub-step 50 and 500 k0⁻¹ | −0.6 %; −0.7 % (the push keeps E + v × B to 10⁻⁸ of E) |
 | long linear wake with large steps (as `tests/long_wake.sh` of GEM-PIC-RZ): rigid bunch, k_p σ = 1, window 60 c/ω_p, 8 steps of 100 c/ω_p (Δ h ω_p² = 6.25); k_p amplitude of E_z on the axis against the linear theory of the scheme; step 8 against step 6; with `predictor = previous` | −0.5 % (2 passes), +0.9 % (4 passes); 0.3 %; grows to 1200 times the theory |
 | bunches from files, `bunches.txt`, slices (`tests/beam_import.sh`, HDF5 build): moments of two bunches against python on the openPMD particles; slice moments; a bunch read back: moments and every particle; selection, rescaled charge, resampling to 50 000 | printed digits; printed digits; 7 × 10⁻¹⁵; exact charge, moments to 10⁻³ |
+| bunch particles of any charge and mass (`build/lessons species`): uniform E_z for a muon (β 0.6 → γ 3) and for q = 2 e, m = 7.3 m_e (decelerated, γ 2 → 1.3): γ = γ_0 + (q/m) E z, slippage against the exact integral of (γ − u_z)/u_z, proper time; helix in uniform B_z for q/m = −1/206.8 and 2/7.3; quadrupole for muon+ and for q = −2 e, m = 7.3 m_e (x = x_0 cos 1, y = y_0 cosh 1); fields of a bunch of q = 2 e particles against positrons of the same charge; `bunches.txt` charge and kinetic energy | γ to 10⁻⁹, slippage and proper time to 10⁻⁸; helix 2 × 10⁻¹² (momentum), 1 × 10⁻¹² (position); quadrupole within 10⁻⁴; fields 5 × 10⁻¹³; table to 10⁻⁶ |
+| decay (200 000 particles, γ = 3, cτ = 500 k0⁻¹): surviving fraction on 10 planes against exp(−z/(u cτ)); after two decay lengths; `decay = false` | worst plane 0.9 σ of the counting error; 0.13476 against 0.13534 (−0.4 %, 1 σ = 0.6 %); all survive |
+| decay with products, π⁺ → μ⁺ ν (`decay_products`, check 36): 200 000 monoenergetic collinear pions (γ = 3), steps of 1/5 of the decay length, against two-body kinematics: p* ; number of muons on 10 planes against N₀(1 − exp(−z/(u cτ))); pions + muons, charge; lowest and highest muon γ against γ_π(E* ∓ β_π p*)/m_μ; flat spectrum (Kolmogorov–Smirnov, D√n, 0.1 % level 1.95); largest angle against asin(p*/(m_μ u_π)); rms p_x, p_y against p*/√3; with unstable muons (removed, `decay_products` off for them) their number against the integral over the decay point and direction | 29.7921 MeV/c (29.792); worst plane 1.9 σ; = N₀ on every plane, charge unchanged (0); 2.31949 (2.31946) and 3.9145 (3.9145); D√n = 0.78; 0.0998561 rad (0.0998561); 0.16270, 0.16308 (0.16279); 2.6 σ |
+| μ⁻ → e⁻ ν ν (check 37): 400 000 samples of the rest-frame spectrum against the Michel cumulative 2x³ − x⁴ (D√n), mean energy against 7/20 m_μ c², ⟨cos θ⟩, ⟨cos² θ⟩; 200 000 muons of γ = 5: electrons on 10 planes against N₀(1 − exp(−z/L))(1 − f), lab energy spectrum against the boosted Michel distribution by quadrature (D√n), removed fraction f (v_z < 0.3 c) against the quadrature and against (1 − β)(1 + v)/(2(1 − vβ)); muons + electrons + removed, charge with the removed charge | D√n = 0.95; 36.990 MeV (36.980, 4 σ = 0.07); −0.0011 (4 σ = 0.0037), 0.33286; worst plane 1.5 σ; D√n = 1.13; 1.871 % against 1.847 % (4 σ = 0.13 %) and 1.860 %; = N₀ on every plane, charge to 2 × 10⁻¹³ |
+| chain π⁺ → μ⁺ → e⁺ (check 37; γ_π = 3, cτ_π = 500, cτ_μ = 800 k0⁻¹, 200 000 pions, 10 planes up to two pion decay lengths): pions against exp(−z/L_π); muons against the integral over the decay point and the muon direction; pions + muons + positrons + removed; charge | 1.4 σ; 1.4 σ; = N₀ on every plane (at the end 86 299 positrons followed, 4830 removed as slower than 0.3 c); 3 × 10⁻¹³ |
+| deck keys of the VLPL family (checks 36, 37): `particle.mass`, `particle.charge`, `lifetime`, `product_lifetime`, `decay = off`, `decay_products = false`, the product bunches `_mu`, `_e`, `_mu_e`, `species` with `particle.mass` refused | 12 of 12 |
+| other species with MPI (`tests/mpi.sh`, `tests/mpi_species.deck`): pion+ bunch (γ = 30), a species of 20 m_e, 3 e, lifetime 2 ps (γ = 4) that decays (two-body) into one of 12 m_e, lifetime 3 ps, which decays (Michel) into a stable one, and electrons, in a plasma of 10¹⁷ cm⁻³ over 1.5 mm; 2, 3, 4 ranks against one rank | particle numbers of every bunch and product bunch equal at every output (3175 of 6000 short-lived particles left, expected 6000 exp(−z/(u cτ)) = 3145 ± 39; 1940 daughters, 336 granddaughters); `decay.txt` equal (65 slow products removed); `bunches.txt` moments to 1 × 10⁻¹¹; `diag.txt` equal in every printed digit, axis fields 2 × 10⁻⁷ |
 | GEM-PIC-RZ, offset bunch in a round hollow plasma channel (`benchmarks/rz`, modes m = 0, 1): energy loss; E_z on the axis; dipole kick of 8 slices | +1.7 %; 5.2 %; 0.6 % |
 | all of the above on a real GPU (RTX 5090, `make CUDA=1`); `tests/emu_wake.cpp` GPU against CPU; `tests/mpi.sh` with CUDA + MPI | pass, equal to the CPU build to rounding; bit for bit; identical |
 | all of the above except the 3D beam wake in the GPU emulator (`make EMU=1 test`); the 3D beam wake there on a reduced grid (`tests/emu_wake.cpp`: 32 × 32 modes, Δζ = 1, 10 steps, Fourier and free-hand y) against the CPU build; `tests/mpi.sh build-emu-mpi/gempic3d`; FFTW build | pass; E_z on the axis identical bit for bit; pass, pass (both before the output groups; to be rerun) |

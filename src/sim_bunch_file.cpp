@@ -40,7 +40,7 @@ void Config::parse_bunch_file(const Deck& d, const std::string& b, Bunch& u) {
     if (d.has(b, "charge")) {
         const double q = std::fabs(d.num(b, "charge", Kind::Charge));
         if (!(q > 0)) throw std::runtime_error(b + ".charge must not be zero");
-        scale = q / (W * e_SI);
+        scale = q / (W * std::fabs(imp.charge) * e_SI);
     }
     for (auto& f : v) { f.zeta += zcen - mz; f.x += u.x0; f.y += u.y0; f.w *= scale; }
     W *= scale;
@@ -59,8 +59,13 @@ void Config::parse_bunch_file(const Deck& d, const std::string& b, Bunch& u) {
     }
     if (!(g1 > 1)) throw std::runtime_error(b + ".file: the mean gamma of the beam is not > 1");
     u.from_file = true;
-    u.q = imp.charge_sign;
-    u.charge = W * e_SI;
+    // the particle of the file: its charge and mass; a known particle (within 1e-3) gets its name and lifetime
+    u.q = imp.charge; u.mass = imp.mass;
+    const SpeciesDef* sd = match_species(u.mass, u.q);
+    u.species = sd ? sd->name : "file";
+    u.lifetime = sd && d.flag(b, "decay", sd->decay) ? sd->lifetime / Tu : 0;
+    if (d.has(b, "lifetime")) u.lifetime = d.flag(b, "decay", true) ? d.num(b, "lifetime", Kind::Time) / Tu : 0;
+    u.charge = W * std::fabs(u.q) * e_SI;
     u.gamma = g1;
     u.file_espread = std::sqrt(g2) / g1;
     u.sigx = std::sqrt(std::max(0.0, x2 - x1 * x1)); u.sigy = std::sqrt(std::max(0.0, y2 - y1 * y1)); u.sigz = std::sqrt(z2);
@@ -88,11 +93,14 @@ void Simulation::load_bunch_file(const Config::Bunch& B, int kb, std::vector<Par
                                  double yhi, double yoff) {
     Axis zh = zax; zh.X = cfg.zeta.data();
     const double cw = 1 / (cfg.nc * std::pow(cfg.Lu, 3));           // real particles -> code weight
+    unsigned long long index = 0;                                    // of the loaded particle: key of its decay time
     auto add = [&](const Config::Bunch::FileParticle& f, double w) {
         Particle p{};
+        if (B.lifetime > 0) p.life = decay_time(B.lifetime, B.seed, index);
+        p.id = index++;
         p.x = f.x + 0.5 * cfg.Lx; p.y = f.y + yoff; p.zeta = f.zeta;
         p.px = f.ux; p.py = f.uy; p.pz = f.uz; p.w = w * cw; p.alive = 1;
-        p.q = B.q; p.qm = B.q; p.sp = -kb; p.z = 0;
+        p.q = B.q; p.qm = B.q / B.mass; p.sp = -kb; p.z = 0;
         int hc; double fr;
         zh.locate(p.zeta, hc, fr);
         if (p.zeta < 0 || hc > N - 2 || p.y < ylo || p.y > yhi) { if (comm.rank == 0) ++lost_total; return; }

@@ -7,7 +7,7 @@
 #include "sim_internal.hpp"
 
 namespace {
-const char MAGIC[8] = {'G', '3', 'D', 'C', 'K', 'P', 'T', '1'};
+const char MAGIC[8] = {'G', '3', 'D', 'C', 'K', 'P', 'T', '3'};
 struct Header {
     char magic[8];
     int ranks, rank, N, a, b, ns, nk, nx, ny, plasma;
@@ -51,6 +51,7 @@ void Simulation::write_checkpoint() {
     put(f, F.host());
     put(f, host_particles());
     put(f, joining_);
+    put(f, drop_.size() == 2 ? drop_.host() : std::vector<double>(2, 0.0));
     for (const auto& c : cent_) put(f, c.second);
     std::fclose(f);
     std::rename(tmp.c_str(), fn.c_str());
@@ -80,6 +81,7 @@ void Simulation::read_checkpoint(long step) {
     F.from_host(fv.data(), 0, fv.size());
     set_particles(get<Particle>(f));
     joining_ = get<Particle>(f);
+    drop_.upload(get<double>(f));
     cent_.clear();
     for (int k = 0; k < h.ncent; ++k) cent_.emplace_back(-1, get<double>(f));
     std::fclose(f);

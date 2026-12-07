@@ -180,7 +180,7 @@ void Simulation::init() {
     s = 0; istep = 0;
     if (cfg.self_fields) {
         starting_ = true;
-        if (cfg.nbunch() > 1) comoving_fields_per_bunch();
+        if (cfg.nloaded() > 1) comoving_fields_per_bunch();
         else { currents(); comoving_field(); }
         if (cfg.start_relax) relax_start_field();
         add_grid_lasers();

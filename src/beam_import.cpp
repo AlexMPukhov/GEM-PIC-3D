@@ -98,13 +98,14 @@ ImportedBeam readOpenPMD(const File& F, const std::string& species, long iterati
   B.species = sp;
   const std::string g = ip + sp + "/";
   const size_t n = F.count(g + "position/x");
-  // charge and mass of one particle: electrons or positrons only
+  // charge and mass of one particle (any species; without the records: electrons)
   const double q = F.exists(g + "charge") ? F.component(g + "charge", n)[0] : -QE;
   const double m = F.exists(g + "mass") ? F.component(g + "mass", n)[0] : ME;
-  if (std::fabs(std::fabs(q) / QE - 1.0) > 1e-3 || std::fabs(m / ME - 1.0) > 1e-3)
-    F.fail("species '" + sp + "' is not electrons or positrons (charge " + std::to_string(q) + " C, mass " +
-           std::to_string(m) + " kg)");
-  B.charge_sign = q < 0 ? -1.0 : 1.0;
+  if (q == 0 || !(m > 0))
+    F.fail("species '" + sp + "': charge " + std::to_string(q) + " C, mass " + std::to_string(m) +
+           " kg (need charge != 0, mass > 0)");
+  B.charge = q / QE;
+  B.mass = m / ME;
   const std::vector<double> w = F.exists(g + "weighting") ? F.component(g + "weighting", n)
                                                           : std::vector<double>(n, 1.0);
   std::vector<double> pos[3], mom[3];
@@ -121,8 +122,8 @@ ImportedBeam readOpenPMD(const File& F, const std::string& species, long iterati
   B.p.resize(n);
   for (size_t k = 0; k < n; ++k) {
     const double f = mw ? std::pow(w[k], -wp) : 1.0;
-    B.p[k] = ImportedParticle{pos[0][k], pos[1][k], pos[2][k], mom[0][k] * f / (ME * CL), mom[1][k] * f / (ME * CL),
-                              mom[2][k] * f / (ME * CL), w[k]};
+    B.p[k] = ImportedParticle{pos[0][k], pos[1][k], pos[2][k], mom[0][k] * f / (m * CL), mom[1][k] * f / (m * CL),
+                              mom[2][k] * f / (m * CL), w[k]};
   }
   return B;
 }
