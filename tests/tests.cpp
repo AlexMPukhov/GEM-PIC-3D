@@ -35,6 +35,7 @@ int main(int argc, char** argv) {
     test_expr_parser();
     test_expr_profiles();
     test_expr_functions();
+    test_laser_hg();
     test_checkpoint();
     test_lasy();
     test_static_bunch();

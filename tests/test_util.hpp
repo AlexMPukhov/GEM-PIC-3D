@@ -84,6 +84,7 @@ void test_magnets();
 void test_expr_parser();
 void test_expr_profiles();
 void test_expr_functions();
+void test_laser_hg();
 void test_checkpoint();
 void test_lasy();
 void test_chicane();

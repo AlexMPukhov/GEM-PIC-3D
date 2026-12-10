@@ -122,7 +122,7 @@ static std::vector<float> laser_start(bool fn) {
     Config::GridLaser g; g.a0 = 1; g.kL = 1; g.waist = 12; g.tau = 25; g.zeta_c = 100;
     if (fn) {
         const Deck d = expr_deck(c);
-        g.profile = Expr("exp(-(r / (12 k0^-1))^2)", {"r"}, {}, d.unit_fn());
+        g.profile = Expr("exp(-(r / (12 k0^-1))^2)", {"x", "y", "r"}, {}, d.unit_fn());
         g.envelope = Expr("exp(-2 * ln(2) * ((zeta - 100 k0^-1) / (25 k0^-1))^2)", {"zeta"}, {}, d.unit_fn());
     }
     c.glasers.push_back(g);
@@ -166,4 +166,57 @@ void test_expr_functions() {
     for (int k = 0; k < 10000; ++k) { const double r = 10.0 * (k + 0.5) / 10000, f = std::exp(-0.5 * std::pow((r - 5) / 0.5, 2)) * r; m0 += f; m1 += f * r; }
     close("functions: bunch profile_r = ring: mean radius", rs / r0, m1 / m0, 0.003);
     check(ud < 1e-9, "functions: ux, uy functions (rigid rotation), energy kept", ud, 0, 1e-9);
+}
+
+// 38. Grid laser with a profile_function of x and y: the Hermite-Gaussian mode HG_21, H_2(sqrt2 x/w0) H_1(sqrt2 y/w0)
+//     exp(-r^2/w0^2), w0 = 40 k0^-1, in vacuum. After z = z_R/2 the demodulated field E_x against the paraxial mode
+//     (1/q) (q*/q)^(3/2) H_2(sqrt2 x/w) H_1(sqrt2 y/w) exp(-r^2/(w0^2 q)), q = 1 + i z/z_R, w = w0 |q|: the field on
+//     the whole plane, and the Gouy phase (m + n + 1) atan(z/z_R) = 4 atan(1/2) from the overlap with the mode
+//     without its Gouy factor.
+void test_laser_hg() {
+    const double w0 = 40, zR = 0.5 * w0 * w0, h = 2 * M_PI / 32;
+    const int N = int(120 / h) + 1, nx = 96, ny = 96, steps = 20;
+    Config c = base(nx, ny, N, 400, 400, h * (N - 1));
+    c.move_x = c.move_y = false; c.dz = 20; c.dz_push = 20; c.nmacro = 0; c.self_fields = true;
+    Config::GridLaser g; g.a0 = 0.01; g.kL = 1; g.tau = 30; g.zeta_c = 60;
+    g.profile = Expr("(8 * (x / (40 k0^-1))^2 - 2) * (y / (40 k0^-1)) * exp(-(r / (40 k0^-1))^2)", {"x", "y", "r"}, {},
+                     expr_deck(c).unit_fn());
+    c.glasers.push_back(g);
+    Simulation sim(c, comm);
+    sim.init();
+    auto demod = [&]() {
+        const std::vector<float> F = sim.F.host();
+        std::vector<cd> u(size_t(nx) * ny, 0.0);
+        for (int n = 0; n < N; ++n) {
+            const cd ph = std::polar(1.0, -c.zeta[n]);
+            for (size_t i = 0; i < u.size(); ++i) u[i] += field(F, sim, 0, n, i) * ph;
+        }
+        return u;
+    };
+    auto mode = [&](double z, bool gouy) {
+        const cd q(1.0, z / zR);
+        const double w = w0 * std::abs(q);
+        const cd pre = gouy ? std::pow(std::conj(q) / q, 1.5) / q : cd(1.0 / std::abs(q));
+        std::vector<cd> u(size_t(nx) * ny);
+        for (int j = 0; j < ny; ++j)
+            for (int i = 0; i < nx; ++i) {
+                const double x = i * sim.dx + sim.X0, y = j * sim.dy + sim.Y0;
+                u[size_t(j) * nx + i] = pre * (8 * x * x / (w * w) - 2) * (y / w) * std::exp(-(x * x + y * y) / (w0 * w0 * q));
+            }
+        return u;
+    };
+    auto dot = [](const std::vector<cd>& a, const std::vector<cd>& b) {
+        cd s = 0;
+        for (size_t i = 0; i < a.size(); ++i) s += a[i] * std::conj(b[i]);
+        return s;
+    };
+    const std::vector<cd> e0 = demod(), u0 = mode(0, true);
+    const cd s0 = dot(e0, u0) / dot(u0, u0);
+    for (int k = 0; k < steps; ++k) sim.step();
+    const double z = steps * c.dz;
+    const std::vector<cd> e1 = demod(), u1 = mode(z, true), v1 = mode(z, false);
+    double err = 0, m = 0;
+    for (size_t i = 0; i < e1.size(); ++i) { err = std::max(err, std::abs(e1[i] / s0 - u1[i])); m = std::max(m, std::abs(u0[i])); }
+    check(err <= 0.01 * m, "grid laser profile_function(x, y): HG_21 after z_R/2, field on the plane", err / m, 0, 0.01);
+    close("grid laser profile_function(x, y): Gouy phase 4 atan(z/z_R) of HG_21", -std::arg(dot(e1, v1) / s0), 4 * std::atan(z / zR), 0.005);
 }

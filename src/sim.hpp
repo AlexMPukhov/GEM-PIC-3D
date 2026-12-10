@@ -109,7 +109,7 @@ struct Config {
     struct GridLaser {
         double a0 = 1, kL = 1, waist = 10, tau = 10, zeta_c = 0, z_focus = 0, cep = 0, pol_angle = 0;
         bool circular = false; int helicity = 1;
-        Expr profile, envelope;          // profile_function(r) at z = 0 (replaces waist, z_focus), envelope_function(zeta)
+        Expr profile, envelope;          // profile_function(x, y, r) at z = 0 (replaces waist, z_focus), envelope_function(zeta)
         std::shared_ptr<LaserFileField> file;   // type = file: LASY envelope, propagated to z = 0 (laser_file.hpp)
         std::string file_path;
     };

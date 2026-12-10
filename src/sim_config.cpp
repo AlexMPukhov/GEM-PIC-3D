@@ -141,7 +141,7 @@ Config Config::from_deck(const Deck& d) {
             g.kL = c.lambda0 / d.num(b, "wavelength", Kind::Length, c.lambda0);
             if (d.has(b, "profile_function")) {
                 if (d.has(b, "waist") || d.has(b, "z_focus")) throw std::runtime_error(b + ": profile_function replaces waist and z_focus");
-                g.profile = d.expr(b, "profile_function", {"r"});
+                g.profile = d.expr(b, "profile_function", {"x", "y", "r"});
             } else g.waist = L(b, "waist");
             if (d.has(b, "envelope_function")) {
                 if (d.has(b, "tau_fwhm")) throw std::runtime_error(b + ": envelope_function replaces tau_fwhm");

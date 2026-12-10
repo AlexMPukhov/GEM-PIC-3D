@@ -339,7 +339,7 @@ void Simulation::add_grid_lasers() {
                 if (Lz.file) { Lz.file->field(xp, yp, cfg.zeta[n], ex, ey); return; }   // type = file (laser_file.hpp)
                 const std::complex<double> E = Lz.profile.empty()
                     ? amp * env * std::exp(-(xp * xp + yp * yp) / (Lz.waist * Lz.waist) / qb) / qb * car
-                    : amp * env * Lz.profile({std::sqrt(xp * xp + yp * yp)}) * car;
+                    : amp * env * Lz.profile({xp, yp, std::sqrt(xp * xp + yp * yp)}) * car;
                 if (Lz.circular) { ex = E.real(); ey = Lz.helicity * E.imag(); }
                 else { ex = E.real() * rot.real(); ey = E.real() * rot.imag(); }
             };
