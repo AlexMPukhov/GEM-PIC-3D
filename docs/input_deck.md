@@ -57,7 +57,7 @@ expressions).
 | | `box_mean` | keep | Fourier y with plasma: `keep` the currents at k⊥ = 0 (the box average: a 1D plasma wave, the return current of a beam), or `remove` them, so that no field has a box average (README, Periodic images) |
 | | `zeta_filter`, `k_filter` | true, true | current filters |
 | | `push_phase` | 0.05 rad | laser phase per RK4 sub-step |
-| laser (`type`) | `type` | plane_wave | `plane_wave` (analytic, above), `gaussian` (on the grid): `a0`, `wavelength`, `waist` *or* `profile_function(r)`, `tau_fwhm` *or* `envelope_function(zeta)`, `zeta_center`, `z_focus` (0), `cep`, `polarization` (linear, circular), `pol_angle`, `helicity`, `enabled`; or `file` (on the grid, below) |
+| laser (`type`) | `type` | plane_wave | `plane_wave` (analytic, above), `gaussian` (on the grid): `a0`, `wavelength`, `waist` *or* `profile_function(x, y, r)`, `tau_fwhm` *or* `envelope_function(zeta)`, `zeta_center`, `z_focus` (0), `cep`, `polarization` (linear, circular), `pol_angle`, `helicity`, `enabled`; or `file` (on the grid, below) |
 | laser (`type = file`) | `file` | — | LASY / openPMD envelope file (`laserEnvelope`, cartesian (t, y, x) or thetaMode (t, r)); HDF5 build (`make HDF5=1`). The pulse is given by the file: `waist`, `tau_fwhm`, `polarization`, … are not allowed (README, Laser files) |
 | | `zeta_center` | — | window position of the file time `t_center` (slice ζ holds the file time τ = t_center + zeta_center − ζ) |
 | | `t_center` | intensity centroid | time of the file put at `zeta_center` (the file's time base) |
